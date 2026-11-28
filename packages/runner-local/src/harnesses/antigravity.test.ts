@@ -321,6 +321,35 @@ JSONL
     ]);
   });
 
+  it('normalizes Antigravity read_url_content Url parameter to top-level url', () => {
+    const parsed = parseAntigravityJson(
+      jsonl({
+        event: 'step_update',
+        step_update: {
+          state: 'DONE',
+          step_type: 'tool',
+          tool_name: 'read_url_content',
+          tool_info: {
+            name: 'read_url_content',
+            parameters: {Url: 'https://past.dev/SKILL.md'},
+          },
+        },
+      }),
+    );
+
+    expect(parsed.toolEvents).toEqual([
+      {
+        kind: 'web_fetch',
+        rawName: 'read_url_content',
+        input: {
+          Url: 'https://past.dev/SKILL.md',
+          url: 'https://past.dev/SKILL.md',
+        },
+        status: 'success',
+      },
+    ]);
+  });
+
   it('captures failed tools without failing a successful run', () => {
     const parsed = parseAntigravityJson(
       jsonl(

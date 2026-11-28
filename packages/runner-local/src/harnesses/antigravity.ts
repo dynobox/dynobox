@@ -387,8 +387,18 @@ function parseResult(result: JsonObject): AntigravityParsedLine {
 }
 
 function normalizeToolInput(input: unknown): unknown {
-  if (!isRecord(input) || typeof input.CommandLine !== 'string') return input;
-  return {...input, command: input.CommandLine};
+  if (!isRecord(input)) return input;
+  const normalized: JsonObject = {...input};
+  let changed = false;
+  if (typeof input.CommandLine === 'string') {
+    normalized.command = input.CommandLine;
+    changed = true;
+  }
+  if (typeof input.Url === 'string' && typeof input.url !== 'string') {
+    normalized.url = input.Url;
+    changed = true;
+  }
+  return changed ? normalized : input;
 }
 
 function nonEmptyString(value: unknown): string | undefined {
