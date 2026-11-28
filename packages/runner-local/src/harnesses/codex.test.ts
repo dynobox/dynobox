@@ -638,21 +638,34 @@ describe('parseCodexJson', () => {
             results: [{type: 'text_result', snippet: 'Total lines: 111'}],
           },
         },
+        {
+          type: 'item.completed',
+          item: {
+            type: 'web_search',
+            action: {type: 'search', query: 'past.dev docs'},
+          },
+        },
       ),
     );
 
-    expect(parsed.toolEvents).toHaveLength(2);
+    expect(parsed.toolEvents).toHaveLength(3);
     expect(parsed.toolEvents[0]).toMatchObject({
       kind: 'web_fetch',
       rawName: 'web_search',
       input: expect.objectContaining({url: 'https://past.dev/SKILL.md'}),
     });
+    expect(parsed.toolEvents[0]?.status).toBeUndefined();
     expect(parsed.toolEvents[1]).toMatchObject({
       kind: 'web_fetch',
       rawName: 'web_search',
       input: expect.objectContaining({
         url: 'https://past.dev/agent-setup/prompt.md',
       }),
+    });
+    expect(parsed.toolEvents[1]?.status).toBeUndefined();
+    expect(parsed.toolEvents[2]).toMatchObject({
+      kind: 'web_search',
+      rawName: 'web_search',
     });
   });
 
