@@ -150,6 +150,243 @@ describe('extractObservedCommands shell grouping', () => {
   });
 });
 
+describe('extractObservedCommands shell control flow', () => {
+  it('parses condition, then, and else commands inside an if block wrapped in zsh -c', () => {
+    const command =
+      "/bin/zsh -c \"if rg -q '^PAST_API_KEY=.' .env; then npx -y past-dev@latest recall 'checkout timeouts' --identity test@dynobox.xyz; else printf 'No PAST_API_KEY configured in .env.\\n'; fi\"";
+
+    expect(
+      observedSummary(extractObservedCommands([shellEvent(command)])),
+    ).toEqual([
+      {executable: 'rg', argv: ['-q', '^PAST_API_KEY=.', '.env']},
+      {
+        executable: 'npx',
+        argv: [
+          '-y',
+          'past-dev@latest',
+          'recall',
+          'checkout timeouts',
+          '--identity',
+          'test@dynobox.xyz',
+        ],
+      },
+      {
+        executable: 'printf',
+        argv: ['No PAST_API_KEY configured in .env.\\n'],
+      },
+    ]);
+
+    const result = evaluateCommandCalledAssertion(
+      {
+        id: 'assertion.test.if',
+        type: 'command.called',
+        executable: 'npx',
+        command: {
+          args: ['recall', '--identity', 'test@dynobox.xyz'],
+          argsMatching: [{source: '^past-dev(@.*)?$', flags: ''}],
+        },
+      },
+      [shellEvent(command)],
+    );
+
+    expect(result.passed).toBe(true);
+  });
+
+  it('handles elif, nested if, negated conditions, grouped bodies, and multiline blocks', () => {
+    const command = [
+      'if ! test -f .env; then',
+      '  if rg -q key .env.local; then (echo nested; echo ok); fi',
+      'elif test -f .env.example; then',
+      '  cp .env.example .env',
+      'else',
+      '  echo missing',
+      'fi 2>&1 && echo done',
+    ].join('\n');
+
+    expect(
+      observedSummary(extractObservedCommands([shellEvent(command)])),
+    ).toEqual([
+      {executable: 'test', argv: ['-f', '.env']},
+      {executable: 'rg', argv: ['-q', 'key', '.env.local']},
+      {executable: 'echo', argv: ['nested']},
+      {executable: 'echo', argv: ['ok']},
+      {executable: 'test', argv: ['-f', '.env.example']},
+      {executable: 'cp', argv: ['.env.example', '.env']},
+      {executable: 'echo', argv: ['missing']},
+      {executable: 'echo', argv: ['done']},
+    ]);
+  });
+
+  it('parses commands inside for, while, and until loops', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent('for f in a b c; do echo "$f"; done'),
+          shellEvent('for ((i=0; i<3; i++)); do printf "%s" "$i"; done'),
+          shellEvent(
+            'while read -r line; do echo "$line"; done < input.txt | wc -l',
+          ),
+          shellEvent('until curl -sf http://localhost:3000; do sleep 1; done'),
+        ]),
+      ),
+    ).toEqual([
+      {executable: 'echo', argv: ['$f']},
+      {executable: 'printf', argv: ['%s', '$i']},
+      {executable: 'read', argv: ['-r', 'line']},
+      {executable: 'echo', argv: ['$line']},
+      {executable: 'wc', argv: ['-l']},
+      {executable: 'curl', argv: ['-sf', 'http://localhost:3000']},
+      {executable: 'sleep', argv: ['1']},
+    ]);
+  });
+
+  it('does not treat heredoc bodies as commands', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent(
+            "cat > NOTES.md <<'EOF'\nDon't run:\ngit push --force\nEOF\nnpm test",
+          ),
+          shellEvent('cat <<-EOF | grep x\n\tgit push\n\tEOF\nnpm run lint'),
+          shellEvent('cat <<A <<"B"\nnpm publish\nA\nnpm publish\nB\nls'),
+          shellEvent('cat <<<"$x"\npwd'),
+        ]),
+      ),
+    ).toEqual([
+      {executable: 'cat', argv: []},
+      {executable: 'npm', argv: ['test']},
+      {executable: 'cat', argv: []},
+      {executable: 'grep', argv: ['x']},
+      {executable: 'npm', argv: ['run', 'lint']},
+      {executable: 'cat', argv: []},
+      {executable: 'ls', argv: []},
+      {executable: 'cat', argv: []},
+      {executable: 'pwd', argv: []},
+    ]);
+  });
+
+  it('does not interpret arithmetic shifts inside groups as heredocs', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent(
+            'for ((i=0; i < (1<<3); i++)); do\n  echo "$i"\ndone\nnpm test',
+          ),
+        ]),
+      ),
+    ).toEqual([
+      {executable: 'echo', argv: ['$i']},
+      {executable: 'npm', argv: ['test']},
+    ]);
+  });
+
+  it.each([
+    {
+      command: '(cat <<EOF\n)\nnpm publish\nEOF\n)\nnpm test',
+      executables: ['cat', 'npm'],
+    },
+    {
+      command:
+        "{ cat <<'EOF'\n}\nDon't run npm publish\nEOF\necho done; }\nnpm test",
+      executables: ['cat', 'echo', 'npm'],
+    },
+    {
+      command:
+        '({ cat <<-EOF | grep x\n\t)}\n\tnpm publish\n\tEOF\necho done; })\nnpm test',
+      executables: ['cat', 'grep', 'echo', 'npm'],
+    },
+    {
+      command:
+        '(cat <<A <<"B"\n)\nnpm publish\nA\n}\nnpm publish\nB\necho done)\nnpm test',
+      executables: ['cat', 'echo', 'npm'],
+    },
+  ])(
+    'skips heredoc bodies inside shell groups: $command',
+    ({command, executables}) => {
+      const commands = extractObservedCommands([shellEvent(command)]);
+
+      expect(commands.map(({executable}) => executable)).toEqual(executables);
+      expect(commands.at(-1)?.argv).toEqual(['test']);
+      expect(commands.at(-1)?.start).toBe(command.lastIndexOf('npm test'));
+      expect(
+        evaluateCommandNotCalledAssertion(
+          {
+            id: 'assertion.test.heredoc',
+            type: 'command.notCalled',
+            executable: 'npm',
+            command: {args: ['publish']},
+          },
+          [shellEvent(command)],
+        ).passed,
+      ).toBe(true);
+    },
+  );
+
+  it.each([';', '&&', '||', '|', '|&', '(', ')'])(
+    'ignores comments after %s without intervening whitespace',
+    (operator) => {
+      const command =
+        operator === '('
+          ? "(# don't publish\necho ok)\nnpm test"
+          : operator === ')'
+            ? "(echo ok)# don't publish\nnpm test"
+            : `echo ok${operator}# don't publish\nnpm test`;
+
+      expect(
+        observedSummary(extractObservedCommands([shellEvent(command)])),
+      ).toEqual([
+        {executable: 'echo', argv: ['ok']},
+        {executable: 'npm', argv: ['test']},
+      ]);
+    },
+  );
+
+  it('preserves hashes in words containing escaped operators or whitespace', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent('echo foo\\;#bar foo\\ #bar "#quoted" \\#escaped'),
+        ]),
+      ),
+    ).toEqual([
+      {
+        executable: 'echo',
+        argv: ['foo;#bar', 'foo #bar', '#quoted', '#escaped'],
+      },
+    ]);
+  });
+
+  it('ignores comments, including ones with apostrophes', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent(
+            "echo start\n# we don't push yet\ngit push # it's fine\ngh issue view owner/repo#12",
+          ),
+        ]),
+      ),
+    ).toEqual([
+      {executable: 'echo', argv: ['start']},
+      {executable: 'git', argv: ['push']},
+      {executable: 'gh', argv: ['issue', 'view', 'owner/repo#12']},
+    ]);
+  });
+
+  it('does not strip commands or arguments that start with reserved-word prefixes', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent('ifconfig -a && docker ps && echo if then else fi done'),
+        ]),
+      ),
+    ).toEqual([
+      {executable: 'ifconfig', argv: ['-a']},
+      {executable: 'docker', argv: ['ps']},
+      {executable: 'echo', argv: ['if', 'then', 'else', 'fi', 'done']},
+    ]);
+  });
+});
+
 describe('evaluateCommandCalledAssertion grouping and diagnostics', () => {
   it('passes command.called for npx inside a subshell exit-code capture', () => {
     const result = evaluateCommandCalledAssertion(
