@@ -1,7 +1,7 @@
 import type {JsonValue} from '@dynobox/sdk';
 import type {IrAssertion} from '@dynobox/sdk/ir';
 
-import {matchesMcpInput} from './mcpAssertions.js';
+import {matchesPartialJson} from './jsonMatcher.js';
 import {failed, passed} from './results.js';
 import type {AssertionResult, HttpEvent} from './types.js';
 
@@ -132,7 +132,7 @@ function httpEventMatchesCriteria(
     } catch {
       return false;
     }
-    if (!matchesMcpInput(parsed as JsonValue, criteria.json)) {
+    if (!matchesPartialJson(parsed as JsonValue, criteria.json)) {
       return false;
     }
   }

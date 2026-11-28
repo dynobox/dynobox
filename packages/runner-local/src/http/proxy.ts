@@ -180,7 +180,7 @@ async function subscribeToEvents(
 
   await server.on('request', (request) => {
     const event = byRequestId.get(request.id);
-    if (event === undefined) return;
+    if (event === undefined || event.endpointId === null) return;
     const read = request.body
       .getText()
       .then((text) => {

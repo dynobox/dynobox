@@ -648,10 +648,11 @@ http.called('recall', {json: {identity: 'sam@example.com'}});
 http.notCalled('ingest', {bodyIncludes: 'PAST_API_KEY'});
 ```
 
-`json` is a partial deep match against the body parsed as JSON. `bodyIncludes`
-is a substring match against the UTF-8 body text. Failure messages do not
-include observed bodies, because assertion messages are part of uploaded run
-summaries.
+`json` is a partial deep match against the body parsed as JSON: objects match
+when all expected properties match recursively, while arrays require the same
+length and element order. `bodyIncludes` is a substring match against the UTF-8
+body text. Failure messages do not include observed bodies, because assertion
+messages are part of uploaded run summaries.
 
 When a scenario includes HTTP assertions or [HTTP mocks](#http-mocks), Dynobox
 starts a per-job local proxy and sets `HTTP_PROXY`, `HTTPS_PROXY`, and their
