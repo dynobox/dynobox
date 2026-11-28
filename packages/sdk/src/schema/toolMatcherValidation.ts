@@ -10,10 +10,14 @@ export const FILE_TOOL_KINDS = new Set<FileToolKind>([
   'search_files',
 ]);
 
+/** The recorded outcome that a `web_fetch` tool assertion can require. */
+export const toolStatusMatcherSchema = z.enum(['success', 'failure']);
+
 export type ToolMatcherValidationMessages = {
   shellMatcherOnlyOnShell: string;
   pathMatcherOnlyOnFileTools: string;
   urlMatcherOnlyOnWebFetch: string;
+  statusMatcherOnlyOnWebFetch: string;
   notBoth: string;
 };
 
@@ -21,7 +25,7 @@ export type ToolMatcherValidationMessages = {
 export const SHELL_COMMAND_MATCHER_SHAPE_MESSAGE =
   'Shell command matcher must specify exactly one string field: equals, includes, startsWith, or matches.';
 
-/** Semantic validation errors for tool assertion shell/path/url matcher placement. */
+/** Semantic validation errors for tool assertion shell/path/url/status matcher placement. */
 export const TOOL_MATCHER_MESSAGES: ToolMatcherValidationMessages = {
   shellMatcherOnlyOnShell:
     'Shell command matchers are only supported on shell tool assertions.',
@@ -29,6 +33,8 @@ export const TOOL_MATCHER_MESSAGES: ToolMatcherValidationMessages = {
     'Path matchers are only supported on file-oriented tool assertions.',
   urlMatcherOnlyOnWebFetch:
     'URL matchers are only supported on web_fetch tool assertions.',
+  statusMatcherOnlyOnWebFetch:
+    'Status matchers are only supported on web_fetch tool assertions.',
   notBoth:
     'Tool assertions may specify a shell command matcher or a path matcher, not both.',
 };
@@ -47,6 +53,7 @@ export function addToolMatcherIssues(
     shellMatcher?: unknown;
     pathMatcher?: unknown;
     urlMatcher?: unknown;
+    statusMatcher?: unknown;
   },
   fieldNames: {
     shellMatcherField: string;
@@ -54,7 +61,8 @@ export function addToolMatcherIssues(
   },
   messages: ToolMatcherValidationMessages,
 ): void {
-  const {toolKind, shellMatcher, pathMatcher, urlMatcher} = fields;
+  const {toolKind, shellMatcher, pathMatcher, urlMatcher, statusMatcher} =
+    fields;
   const {shellMatcherField, pathMatcherField} = fieldNames;
 
   if (shellMatcher !== undefined && toolKind !== 'shell') {
@@ -81,6 +89,14 @@ export function addToolMatcherIssues(
       code: 'custom',
       path: [...path, 'url'],
       message: messages.urlMatcherOnlyOnWebFetch,
+    });
+  }
+
+  if (statusMatcher !== undefined && toolKind !== 'web_fetch') {
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, 'status'],
+      message: messages.statusMatcherOnlyOnWebFetch,
     });
   }
 
@@ -123,6 +139,7 @@ export function validateToolAssertionNode(
       shellMatcher: record[options.shellMatcherField],
       pathMatcher: record[options.pathMatcherField],
       urlMatcher: record.url,
+      statusMatcher: record.status,
     },
     {
       shellMatcherField: options.shellMatcherField,

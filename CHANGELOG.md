@@ -25,6 +25,15 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
   `web_fetch` events with `input.url` set to `action.url`.
 - `tool.called("web_fetch", ...)` and `tool.notCalled("web_fetch", ...)` now
   support an exact `url` matcher.
+- `tool.called("web_fetch", ...)` and `tool.notCalled("web_fetch", ...)` now
+  support a `status` matcher (`"success"` or `"failure"`). A fetch with no
+  recorded outcome matches neither status.
+- Codex `open_page` reads now have a status: `success` when a result has page
+  text, otherwise `failure` with the result title as the message. Before, a
+  failed read (for example "Internal Error") had no status.
+- Claude Code tool events now get their status from the matching
+  `tool_result`: `failure` when it has `is_error: true`, otherwise `success`.
+  Before, events from `tool_use` parts had no status.
 
 ### `@dynobox/sdk`
 
@@ -32,6 +41,8 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
   (`HttpCalledOptions`, `HttpNotCalledOptions`).
 - Add an exact `url` matcher to `tool.called("web_fetch", ...)` and
   `tool.notCalled("web_fetch", ...)` (`WebFetchMatcher`).
+- Add a `status` option (`"success" | "failure"`) to `WebFetchMatcher`. A
+  `WebFetchMatcher` needs `url`, `status`, or both.
 
 ---
 

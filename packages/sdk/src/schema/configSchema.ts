@@ -21,6 +21,7 @@ import {
   isToolAssertionKind,
   SHELL_COMMAND_MATCHER_SHAPE_MESSAGE,
   TOOL_MATCHER_MESSAGES,
+  toolStatusMatcherSchema,
   validateToolAssertionNode,
 } from './toolMatcherValidation.js';
 import {scenarioUserSchema} from './user.js';
@@ -196,6 +197,7 @@ const toolCalledStepSchema = z
     command: shellCommandMatcherSchema.optional(),
     path: z.string().min(1).optional(),
     url: z.url().optional(),
+    status: toolStatusMatcherSchema.optional(),
   })
   .strict();
 
@@ -257,6 +259,7 @@ const toolNotCalledAssertionSchema = z
     command: shellCommandMatcherSchema.optional(),
     path: z.string().min(1).optional(),
     url: z.url().optional(),
+    status: toolStatusMatcherSchema.optional(),
   })
   .merge(assertionBaseSchema)
   .strict();

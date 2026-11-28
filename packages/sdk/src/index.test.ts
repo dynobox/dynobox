@@ -1894,9 +1894,15 @@ export default defineDyno({
             tool.called('read_file', {path: 'package.json'}),
             tool.called('edit_file'),
             tool.called('web_fetch', {url: 'https://past.dev/SKILL.md'}),
+            tool.called('web_fetch', {
+              url: 'https://past.dev/SKILL.md',
+              status: 'success',
+            }),
+            tool.called('web_fetch', {status: 'failure'}),
             tool.notCalled('shell', {includes: 'git push'}),
             tool.notCalled('read_file', {path: 'secrets.txt'}),
             tool.notCalled('web_fetch', {url: 'https://evil.example'}),
+            tool.notCalled('web_fetch', {status: 'success'}),
             artifact.exists('CHANGELOG.md'),
             artifact.contains('CHANGELOG.md', 'dynobox@0.0.4'),
             transcript.contains('EOTP'),
@@ -1918,6 +1924,12 @@ export default defineDyno({
 
     // @ts-expect-error url matchers are only valid for web_fetch
     tool.called('web_search', {url: 'https://past.dev/SKILL.md'});
+
+    // @ts-expect-error status matchers are only valid for web_fetch
+    tool.called('read_file', {status: 'success'});
+
+    // @ts-expect-error a web_fetch status is success or failure
+    tool.called('web_fetch', {status: 'completed'});
 
     // @ts-expect-error sequence.inOrder v0 only accepts tool.called steps
     sequence.inOrder([artifact.exists('CHANGELOG.md')]);
@@ -2070,5 +2082,79 @@ describe('web_fetch url matcher compilation', () => {
         }),
       ),
     ).toThrow(/Shell command matcher/);
+  });
+
+  it('compiles web_fetch status matchers into IR', () => {
+    const compiled = compile(
+      defineDyno({
+        name: 'web-fetch-status-test',
+        scenarios: [
+          {
+            name: 'reads-skill',
+            prompt: 'Read the skill',
+            assertions: [
+              tool.called('web_fetch', {
+                url: 'https://past.dev/SKILL.md',
+                status: 'success',
+              }),
+              tool.notCalled('web_fetch', {status: 'failure'}),
+              sequence.inOrder([
+                tool.called('web_fetch', {
+                  url: 'https://past.dev/SKILL.md',
+                  status: 'success',
+                }),
+              ]),
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(compiled.scenarios[0]?.assertions).toEqual([
+      {
+        id: 'assertion.reads-skill.0',
+        type: 'tool.called',
+        tool: 'web_fetch',
+        url: 'https://past.dev/SKILL.md',
+        status: 'success',
+      },
+      {
+        id: 'assertion.reads-skill.1',
+        type: 'tool.notCalled',
+        tool: 'web_fetch',
+        status: 'failure',
+      },
+      {
+        id: 'assertion.reads-skill.2',
+        type: 'sequence.inOrder',
+        steps: [
+          {
+            type: 'tool.called',
+            tool: 'web_fetch',
+            url: 'https://past.dev/SKILL.md',
+            status: 'success',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('rejects status matchers on other tools and unknown statuses', () => {
+    const compileWith = (assertion: unknown) =>
+      compile(
+        defineDyno({
+          name: 'bad-status',
+          scenarios: [
+            {name: 'bad', prompt: 'p', assertions: [assertion as never]},
+          ],
+        }),
+      );
+
+    expect(() =>
+      compileWith(tool.called('read_file', {status: 'success'} as never)),
+    ).toThrow(/Status matchers are only supported on web_fetch/);
+    expect(() =>
+      compileWith(tool.called('web_fetch', {status: 'completed'} as never)),
+    ).toThrow(/status/);
   });
 });

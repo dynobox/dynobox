@@ -16,10 +16,7 @@ import {
 } from '../mcpMocks/process.js';
 import {mcpProxyEnv} from '../mcpMocks/proxyEnv.js';
 import {startOwnedProcess} from '../processGroup.js';
-import {
-  buildClaudeCodeArgs,
-  parseClaudeCodeStreamJsonLine,
-} from './claudeCode.js';
+import {buildClaudeCodeArgs, createClaudeCodeLineParser} from './claudeCode.js';
 import {isRecord} from './parsing.js';
 import type {
   HarnessInput,
@@ -127,6 +124,7 @@ export async function runClaudeCodeWithMcp(
       {...processOptions, timeout: remaining()},
     );
     const toolEvents: ToolEvent[] = [];
+    const parseLine = createClaudeCodeLineParser();
     let ready = false;
     let completed = false;
     const {result, failure} = await collectMcpProcess(child, {
@@ -168,7 +166,7 @@ export async function runClaudeCodeWithMcp(
             );
           completed = true;
         }
-        for (const tool of parseClaudeCodeStreamJsonLine(line).toolEvents) {
+        for (const tool of parseLine(line).toolEvents) {
           toolEvents.push(tool);
           input.onToolEvent?.(tool);
         }

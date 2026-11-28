@@ -263,6 +263,9 @@ function findMatchingSequenceStep(
       if (step.url !== undefined && !toolEventMatchesUrl(event, step.url)) {
         continue;
       }
+      if (step.status !== undefined && event.status !== step.status) {
+        continue;
+      }
       if (cursor.lastMatch === 'unpaired-mock') {
         return {error: UNPAIRED_MOCK_ORDER_ERROR};
       }
@@ -393,6 +396,10 @@ function toolEventMatchesAssertion(
   assertion: ToolCalledStep | ToolNotCalledStep,
 ): boolean {
   if (event.kind !== assertion.tool) return false;
+  // An event with no recorded outcome does not match a status matcher.
+  if (assertion.status !== undefined && event.status !== assertion.status) {
+    return false;
+  }
   if (assertion.path !== undefined) {
     return toolEventMatchesPath(event, assertion.path);
   }
@@ -404,13 +411,16 @@ function toolEventMatchesAssertion(
   return shellCommandMatches(event.command, assertion.command).passed;
 }
 
-/** `path "…"` or `url "…"` when the assertion has a field matcher. */
+/** `path "…"`, or `url "…"` and `status "…"`, when the assertion has field matchers. */
 function describeFieldMatcher(
   assertion: ToolCalledStep | ToolNotCalledStep,
 ): string | undefined {
   if (assertion.path !== undefined) return `path "${assertion.path}"`;
-  if (assertion.url !== undefined) return `url "${assertion.url}"`;
-  return undefined;
+  const fields = [
+    ...(assertion.url === undefined ? [] : [`url "${assertion.url}"`]),
+    ...(assertion.status === undefined ? [] : [`status "${assertion.status}"`]),
+  ];
+  return fields.length === 0 ? undefined : fields.join(' and ');
 }
 
 function toolCalledPassMessage(assertion: ToolCalledStep): string {

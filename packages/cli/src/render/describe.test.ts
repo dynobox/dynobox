@@ -94,3 +94,32 @@ it('describes web_fetch url matchers', () => {
     }),
   ).toBe('web_fetch tool call for url "https://past.dev/SKILL.md"');
 });
+
+it('describes web_fetch status matchers', () => {
+  const withUrl = {
+    id: 'w2',
+    type: 'tool.called' as const,
+    tool: 'web_fetch' as const,
+    url: 'https://past.dev/SKILL.md',
+    status: 'success' as const,
+  };
+  expect(describeAssertion(withUrl)).toBe(
+    'tool.called(web_fetch, url: https://past.dev/SKILL.md, status: success)',
+  );
+  expect(describeExpectation(withUrl)).toBe(
+    'web_fetch tool call for url "https://past.dev/SKILL.md" with status "success"',
+  );
+
+  const statusOnly = {
+    id: 'w3',
+    type: 'tool.notCalled' as const,
+    tool: 'web_fetch' as const,
+    status: 'failure' as const,
+  };
+  expect(describeAssertion(statusOnly)).toBe(
+    'tool.notCalled(web_fetch, status: failure)',
+  );
+  expect(describeExpectation(statusOnly)).toBe(
+    'no web_fetch tool call with status "failure"',
+  );
+});

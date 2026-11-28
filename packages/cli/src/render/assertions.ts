@@ -45,6 +45,7 @@ import {
   isObservedCommand,
   isShellToolEvent,
   type ObservedCommandEvidence,
+  webFetchPhrase,
 } from './describe.js';
 
 type SequenceEvidence = ToolEvent | ObservedCommandEvidence;
@@ -170,8 +171,15 @@ function describeObservedFailure(
     if (assertion.path !== undefined) {
       return `${formatCount(sameKind.length, `${assertion.tool} tool call`)} observed, none for path "${assertion.path}"`;
     }
-    if (assertion.url !== undefined) {
-      return `${formatCount(sameKind.length, `${assertion.tool} tool call`)} observed, none for url "${assertion.url}"`;
+    const webFetch = webFetchPhrase(assertion);
+    if (webFetch !== undefined) {
+      const statuses =
+        assertion.status === undefined
+          ? ''
+          : ` (observed statuses: ${[
+              ...new Set(sameKind.map((event) => event.status ?? 'unknown')),
+            ].join(', ')})`;
+      return `${formatCount(sameKind.length, `${assertion.tool} tool call`)} observed, none ${webFetch}${statuses}`;
     }
     return fallback;
   }

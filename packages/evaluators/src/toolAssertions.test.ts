@@ -124,3 +124,106 @@ describe('web_fetch URL matcher', () => {
     expect(sequenceFail.passed).toBe(false);
   });
 });
+
+describe('web_fetch status matcher', () => {
+  const SKILL_URL = 'https://past.dev/SKILL.md';
+  const failed: ToolEvent = {
+    ...webFetchEvent(SKILL_URL),
+    status: 'failure',
+    message: 'Internal Error',
+  };
+  const succeeded: ToolEvent = {...webFetchEvent(SKILL_URL), status: 'success'};
+  const unknown = webFetchEvent(SKILL_URL);
+
+  it('fails tool.called with status "success" when the only fetch failed', () => {
+    const result = evaluateToolCalledAssertion(
+      {
+        id: 'assertion.status.0',
+        type: 'tool.called',
+        tool: 'web_fetch',
+        url: SKILL_URL,
+        status: 'success',
+      },
+      [failed],
+    );
+
+    expect(result.passed).toBe(false);
+    expect(result.message).toBe(
+      `Expected tool "web_fetch" with url "${SKILL_URL}" and status "success" to be called, but observed none.`,
+    );
+  });
+
+  it('passes tool.called with status "success" on a later successful fetch', () => {
+    const result = evaluateToolCalledAssertion(
+      {
+        id: 'assertion.status.1',
+        type: 'tool.called',
+        tool: 'web_fetch',
+        url: SKILL_URL,
+        status: 'success',
+      },
+      [failed, succeeded],
+    );
+
+    expect(result.passed).toBe(true);
+    expect(result.evidence).toBe(succeeded);
+  });
+
+  it('does not match a fetch with no recorded status', () => {
+    const result = evaluateToolCalledAssertion(
+      {
+        id: 'assertion.status.2',
+        type: 'tool.called',
+        tool: 'web_fetch',
+        status: 'success',
+      },
+      [unknown],
+    );
+
+    expect(result.passed).toBe(false);
+  });
+
+  it('keeps url-only matching for fetches of any status', () => {
+    const result = evaluateToolCalledAssertion(
+      {
+        id: 'assertion.status.3',
+        type: 'tool.called',
+        tool: 'web_fetch',
+        url: SKILL_URL,
+      },
+      [failed],
+    );
+
+    expect(result.passed).toBe(true);
+  });
+
+  it('supports status matchers on tool.notCalled and sequence.inOrder', () => {
+    const notCalled = evaluateToolNotCalledAssertion(
+      {
+        id: 'assertion.status.4',
+        type: 'tool.notCalled',
+        tool: 'web_fetch',
+        url: SKILL_URL,
+        status: 'success',
+      },
+      [failed, unknown],
+    );
+    expect(notCalled.passed).toBe(true);
+    expect(notCalled.message).toBe(
+      `Observed no tool "web_fetch" calls with url "${SKILL_URL}" and status "success".`,
+    );
+
+    const sequence = evaluateSequenceInOrder(
+      {
+        id: 'assertion.status.5',
+        type: 'sequence.inOrder',
+        steps: [
+          {type: 'tool.called', tool: 'web_fetch', status: 'failure'},
+          {type: 'tool.called', tool: 'web_fetch', status: 'success'},
+        ],
+      },
+      [succeeded, failed],
+    );
+    expect(sequence.passed).toBe(false);
+  });
+});

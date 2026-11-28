@@ -7,6 +7,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {
   buildClaudeCodeArgs,
   ClaudeCodeHarness,
+  createClaudeCodeLineParser,
   parseClaudeCodeStreamJson,
   parseClaudeCodeStreamJsonLine,
 } from './claudeCode.js';
@@ -446,9 +447,147 @@ describe('parseClaudeCodeStreamJson', () => {
     ]);
   });
 
+  it('sets the status of a tool_use event from its later tool_result', () => {
+    const parsed = parseClaudeCodeStreamJson(
+      jsonl(
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_fetch_ok',
+                name: 'WebFetch',
+                input: {url: 'https://past.dev/SKILL.md', prompt: 'Read it'},
+              },
+              {
+                type: 'tool_use',
+                id: 'toolu_fetch_bad',
+                name: 'WebFetch',
+                input: {url: 'https://past.dev/missing', prompt: 'Read it'},
+              },
+            ],
+          },
+        },
+        {
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_fetch_ok',
+                content: 'Fetched https://past.dev/SKILL.md (HTTP 200 OK)',
+              },
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_fetch_bad',
+                is_error: true,
+                content: [
+                  {type: 'text', text: 'Request failed with status code 404'},
+                ],
+              },
+            ],
+          },
+        },
+      ),
+    );
+
+    expect(parsed.toolEvents).toEqual([
+      {
+        kind: 'web_fetch',
+        rawName: 'WebFetch',
+        input: {url: 'https://past.dev/SKILL.md', prompt: 'Read it'},
+        status: 'success',
+      },
+      {
+        kind: 'web_fetch',
+        rawName: 'WebFetch',
+        input: {url: 'https://past.dev/missing', prompt: 'Read it'},
+        status: 'failure',
+        message: 'Request failed with status code 404',
+      },
+    ]);
+  });
+
+  it('keeps no status for a tool_use event with no tool_result', () => {
+    const parsed = parseClaudeCodeStreamJson(
+      jsonl(
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'toolu_1',
+                name: 'Bash',
+                input: {command: 'pwd'},
+              },
+            ],
+          },
+        },
+        {
+          type: 'user',
+          message: {
+            content: [
+              {type: 'tool_result', tool_use_id: 'toolu_other', is_error: true},
+            ],
+          },
+        },
+      ),
+    );
+
+    expect(parsed.toolEvents).toHaveLength(1);
+    expect(parsed.toolEvents[0]?.status).toBeUndefined();
+  });
+
   it('throws a clear error for malformed JSONL', () => {
     expect(() =>
       parseClaudeCodeStreamJson('{"type":"assistant"}\nnope'),
     ).toThrow(/Failed to parse Claude Code stream JSON line 2/);
+  });
+});
+
+describe('createClaudeCodeLineParser', () => {
+  it('sets the status on the event it returned for an earlier line', () => {
+    const parseLine = createClaudeCodeLineParser();
+    const [toolEvent] = parseLine(
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu_1',
+              name: 'Bash',
+              input: {command: 'pnpm build'},
+            },
+          ],
+        },
+      }),
+    ).toolEvents;
+    expect(toolEvent?.status).toBeUndefined();
+
+    const resultLine = parseLine(
+      JSON.stringify({
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              is_error: true,
+              content: 'Exit code 1',
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(resultLine.toolEvents).toEqual([]);
+    expect(toolEvent).toMatchObject({
+      status: 'failure',
+      message: 'Exit code 1',
+    });
   });
 });
