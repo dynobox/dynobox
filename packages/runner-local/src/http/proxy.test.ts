@@ -106,6 +106,59 @@ describe('startHttpCapture with HTTP mocks', () => {
       status: 201,
       mocked: true,
     });
+    expect(capture.events.at(-1)).not.toHaveProperty('requestBody');
+  });
+
+  it('records requestBody only for requests matching an asserted endpoint', async () => {
+    const assertedScenario: IrScenario = {
+      ...scenario,
+      endpoints: [
+        {
+          id: 'endpoint.http-mocks.recall',
+          key: 'recall',
+          method: 'POST',
+          url: 'https://api.example.test/v1/recall',
+        },
+      ],
+      assertions: [
+        {
+          id: 'assertion.http-mocks.0',
+          type: 'http.called',
+          endpointId: 'endpoint.http-mocks.recall',
+        },
+      ],
+    };
+    const isolated = (await startHttpCapture(assertedScenario, '/work/dir'))!;
+    try {
+      await curlVia(
+        isolated.env,
+        '-X',
+        'POST',
+        '--data',
+        '{"identity":"sam@example.com"}',
+        'https://api.example.test/v1/recall',
+      );
+      await curlVia(
+        isolated.env,
+        '-X',
+        'POST',
+        '--data',
+        'unasserted-payload',
+        'https://api.example.test/v1/other',
+      );
+    } finally {
+      await isolated.stop();
+    }
+
+    expect(isolated.events).toHaveLength(2);
+    expect(isolated.events[0]).toMatchObject({
+      endpointId: 'endpoint.http-mocks.recall',
+      requestBody: '{"identity":"sam@example.com"}',
+    });
+    expect(isolated.events[1]).toMatchObject({
+      endpointId: null,
+    });
+    expect(isolated.events[1]).not.toHaveProperty('requestBody');
   });
 
   it('answers plain HTTP requests from a static response', async () => {
