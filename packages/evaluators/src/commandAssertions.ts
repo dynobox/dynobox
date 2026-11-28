@@ -611,6 +611,7 @@ function splitCommandSegments(
   // Expected closers for open `(…)` / `{…}` groups. Separators only split when
   // this is empty; groups are unwrapped later in parseCommand.
   const groupStack: string[] = [];
+  let arithmeticDepth: number | undefined;
   // Heredocs opened on the current line; their bodies start at the next newline.
   const heredocs: {delimiter: string; stripTabs: boolean}[] = [];
 
@@ -645,7 +646,7 @@ function splitCommandSegments(
     // Comments and heredoc bodies are not commands. Blank them (keeping
     // offsets) so their lines are not split out and an apostrophe in them
     // does not open a quote.
-    if (char === '#' && (index === 0 || /\s/.test(command[index - 1]!))) {
+    if (char === '#' && isShellCommentStart(command, index)) {
       const newline = command.indexOf('\n', index);
       const end = newline === -1 ? command.length : newline;
       current += ' '.repeat(end - index);
@@ -666,7 +667,7 @@ function splitCommandSegments(
       continue;
     }
     const heredoc =
-      groupStack.length === 0 && char === '<'
+      arithmeticDepth === undefined && char === '<'
         ? HEREDOC_RE.exec(command.slice(index))
         : null;
     if (heredoc !== null) {
@@ -674,19 +675,31 @@ function splitCommandSegments(
         delimiter: heredoc[2]!.replace(/['"\\]/g, ''),
         stripTabs: heredoc[1] === '-',
       });
-      current += heredoc[0];
+      // Groups are parsed again after unwrapping. Hide their heredoc header
+      // along with the body so that second pass cannot reopen the heredoc.
+      current +=
+        groupStack.length > 0 ? ' '.repeat(heredoc[0].length) : heredoc[0];
       index += heredoc[0].length - 1;
       continue;
     }
 
     const expectedClose = GROUP_CLOSE_FOR[char];
     if (expectedClose !== undefined) {
+      if (char === '(' && next === '(' && arithmeticDepth === undefined) {
+        arithmeticDepth = groupStack.length + 1;
+      }
       groupStack.push(expectedClose);
       current += char;
       continue;
     }
     if (groupStack.length > 0 && char === groupStack[groupStack.length - 1]) {
       groupStack.pop();
+      if (
+        arithmeticDepth !== undefined &&
+        groupStack.length < arithmeticDepth
+      ) {
+        arithmeticDepth = undefined;
+      }
       current += char;
       continue;
     }
@@ -720,6 +733,22 @@ function splitCommandSegments(
 
   pushCommandSegment(segments, current, currentStart, command.length);
   return segments;
+}
+
+function isShellCommentStart(command: string, index: number): boolean {
+  if (index === 0) return true;
+  if (!/[\s;&|<>()]/.test(command[index - 1]!)) return false;
+
+  // Escaped whitespace and operators belong to the current word.
+  let backslashes = 0;
+  for (
+    let cursor = index - 2;
+    cursor >= 0 && command[cursor] === '\\';
+    cursor -= 1
+  ) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 0;
 }
 
 /** `<<WORD` / `<<-WORD`, with the delimiter word optionally quoted. */
@@ -853,7 +882,7 @@ function preserveUnquotedHashes(command: string): string {
       // rest of the segment so commented-out text is not parsed as argv. A
       // mid-word '#' (e.g. owner/repo#123) is literal, so escape it to stop
       // shell-quote from treating it as a comment.
-      if (index === 0 || /\s/.test(command[index - 1]!)) break;
+      if (isShellCommentStart(command, index)) break;
       result += '\\#';
       continue;
     }

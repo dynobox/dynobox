@@ -265,6 +265,97 @@ describe('extractObservedCommands shell control flow', () => {
     ]);
   });
 
+  it('does not interpret arithmetic shifts inside groups as heredocs', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent(
+            'for ((i=0; i < (1<<3); i++)); do\n  echo "$i"\ndone\nnpm test',
+          ),
+        ]),
+      ),
+    ).toEqual([
+      {executable: 'echo', argv: ['$i']},
+      {executable: 'npm', argv: ['test']},
+    ]);
+  });
+
+  it.each([
+    {
+      command: '(cat <<EOF\n)\nnpm publish\nEOF\n)\nnpm test',
+      executables: ['cat', 'npm'],
+    },
+    {
+      command:
+        "{ cat <<'EOF'\n}\nDon't run npm publish\nEOF\necho done; }\nnpm test",
+      executables: ['cat', 'echo', 'npm'],
+    },
+    {
+      command:
+        '({ cat <<-EOF | grep x\n\t)}\n\tnpm publish\n\tEOF\necho done; })\nnpm test',
+      executables: ['cat', 'grep', 'echo', 'npm'],
+    },
+    {
+      command:
+        '(cat <<A <<"B"\n)\nnpm publish\nA\n}\nnpm publish\nB\necho done)\nnpm test',
+      executables: ['cat', 'echo', 'npm'],
+    },
+  ])(
+    'skips heredoc bodies inside shell groups: $command',
+    ({command, executables}) => {
+      const commands = extractObservedCommands([shellEvent(command)]);
+
+      expect(commands.map(({executable}) => executable)).toEqual(executables);
+      expect(commands.at(-1)?.argv).toEqual(['test']);
+      expect(commands.at(-1)?.start).toBe(command.lastIndexOf('npm test'));
+      expect(
+        evaluateCommandNotCalledAssertion(
+          {
+            id: 'assertion.test.heredoc',
+            type: 'command.notCalled',
+            executable: 'npm',
+            command: {args: ['publish']},
+          },
+          [shellEvent(command)],
+        ).passed,
+      ).toBe(true);
+    },
+  );
+
+  it.each([';', '&&', '||', '|', '|&', '(', ')'])(
+    'ignores comments after %s without intervening whitespace',
+    (operator) => {
+      const command =
+        operator === '('
+          ? "(# don't publish\necho ok)\nnpm test"
+          : operator === ')'
+            ? "(echo ok)# don't publish\nnpm test"
+            : `echo ok${operator}# don't publish\nnpm test`;
+
+      expect(
+        observedSummary(extractObservedCommands([shellEvent(command)])),
+      ).toEqual([
+        {executable: 'echo', argv: ['ok']},
+        {executable: 'npm', argv: ['test']},
+      ]);
+    },
+  );
+
+  it('preserves hashes in words containing escaped operators or whitespace', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent('echo foo\\;#bar foo\\ #bar "#quoted" \\#escaped'),
+        ]),
+      ),
+    ).toEqual([
+      {
+        executable: 'echo',
+        argv: ['foo;#bar', 'foo #bar', '#quoted', '#escaped'],
+      },
+    ]);
+  });
+
   it('ignores comments, including ones with apostrophes', () => {
     expect(
       observedSummary(
