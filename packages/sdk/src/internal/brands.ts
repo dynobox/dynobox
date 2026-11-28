@@ -94,7 +94,7 @@ export function createToolCalledAssertion<K extends ToolKind>(
     tool,
   };
   if (matcher === undefined) return base as unknown as ToolCalledAssertion<K>;
-  if (tool === 'web_fetch' || isToolFieldMatcher(matcher)) {
+  if (isToolFieldMatcher(matcher)) {
     return {...base, ...matcher} as unknown as ToolCalledAssertion<K>;
   }
   return {...base, command: matcher} as unknown as ToolCalledAssertion<K>;
@@ -113,7 +113,7 @@ export function createToolNotCalledAssertion<K extends ToolKind>(
   if (matcher === undefined) {
     return base as unknown as ToolNotCalledAssertion<K>;
   }
-  if (tool === 'web_fetch' || isToolFieldMatcher(matcher)) {
+  if (isToolFieldMatcher(matcher)) {
     return {...base, ...matcher} as unknown as ToolNotCalledAssertion<K>;
   }
   return {...base, command: matcher} as unknown as ToolNotCalledAssertion<K>;

@@ -2037,4 +2037,38 @@ describe('web_fetch url matcher compilation', () => {
       },
     ]);
   });
+
+  it('rejects invalid web_fetch URLs and empty matcher objects', () => {
+    expect(() =>
+      compile(
+        defineDyno({
+          name: 'invalid-url',
+          scenarios: [
+            {
+              name: 'bad-url',
+              prompt: 'Read the skill',
+              assertions: [
+                tool.called('web_fetch', {url: 'past.dev/SKILL.md'}),
+              ],
+            },
+          ],
+        }),
+      ),
+    ).toThrow(/Invalid URL/);
+
+    expect(() =>
+      compile(
+        defineDyno({
+          name: 'empty-matcher',
+          scenarios: [
+            {
+              name: 'bad-matcher',
+              prompt: 'Read the skill',
+              assertions: [tool.called('web_fetch', {} as never)],
+            },
+          ],
+        }),
+      ),
+    ).toThrow(/Shell command matcher/);
+  });
 });
