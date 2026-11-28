@@ -278,7 +278,10 @@ function parseAssistantToolUses(
 
     return [
       {
-        id: typeof part.id === 'string' ? part.id : undefined,
+        id:
+          typeof part.id === 'string' && part.id.length > 0
+            ? part.id
+            : undefined,
         toolEvent: createToolEvent(part.name, part.input),
       },
     ];

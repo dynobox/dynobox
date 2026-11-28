@@ -743,7 +743,30 @@ describe('parseCodexJson', () => {
     });
   });
 
-  it('keeps a status that Codex reports on an open_page item', () => {
+  it('marks a Codex open_page read with structured content text blocks as a success', () => {
+    const parsed = parseCodexJson(
+      jsonl({
+        type: 'item.completed',
+        item: {
+          type: 'web_search',
+          action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+          results: [
+            {
+              type: 'text_result',
+              content: [{type: 'text', text: '# Skill docs'}],
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'success',
+    });
+  });
+
+  it('does not let item status "completed" mask a failed open_page result list', () => {
     const parsed = parseCodexJson(
       jsonl({
         type: 'item.completed',
@@ -758,7 +781,43 @@ describe('parseCodexJson', () => {
 
     expect(parsed.toolEvents[0]).toMatchObject({
       kind: 'web_fetch',
+      status: 'failure',
+      message: 'Internal Error',
+    });
+  });
+
+  it('keeps an explicit status that Codex reports when open_page has no results list', () => {
+    const parsed = parseCodexJson(
+      jsonl(
+        {
+          type: 'item.completed',
+          item: {
+            type: 'web_search',
+            status: 'completed',
+            action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+          },
+        },
+        {
+          type: 'item.completed',
+          item: {
+            type: 'web_search',
+            status: 'failed',
+            action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+            results: [{type: 'text_result', snippet: 'partial'}],
+            error: 'Request timed out',
+          },
+        },
+      ),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
       status: 'success',
+    });
+    expect(parsed.toolEvents[1]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'failure',
+      message: 'Request timed out',
     });
   });
 

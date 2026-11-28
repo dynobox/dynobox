@@ -493,7 +493,10 @@ function normalizePathForMatch(value: string): string {
 }
 
 /** Exact match on the top-level `url` field that harness adapters emit. */
-function toolEventMatchesUrl(event: ToolEvent, expectedUrl: string): boolean {
+export function toolEventMatchesUrl(
+  event: ToolEvent,
+  expectedUrl: string,
+): boolean {
   const url =
     typeof event.input === 'object' &&
     event.input !== null &&

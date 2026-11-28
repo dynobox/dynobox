@@ -387,8 +387,15 @@ function parseToolEvent(
         ? candidate.action.url
         : undefined;
     const reported = parseStatus(candidate, event);
+    // Item-level `status: "completed"` can still carry a failed result list
+    // (like `mcp_tool_call` with `result.isError`), so inspect `results` when
+    // present instead of letting `"completed"` mask an error title.
     const outcome: OpenPageOutcome =
-      reported === undefined ? openPageOutcome(candidate) : {status: reported};
+      reported === 'failure'
+        ? {status: 'failure'}
+        : reported === 'success' && !Array.isArray(candidate.results)
+          ? {status: 'success'}
+          : openPageOutcome(candidate);
     return createToolEvent(
       'web_search',
       {...candidate, ...(url === undefined ? {} : {url})},
@@ -453,8 +460,8 @@ function openPageOutcome(candidate: JsonObject): OpenPageOutcome {
 
 function hasPageText(result: JsonObject): boolean {
   return ['snippet', 'text', 'content'].some((key) => {
-    const value = result[key];
-    return typeof value === 'string' && value.trim().length > 0;
+    const text = textFromContent(result[key])?.trim();
+    return text !== undefined && text.length > 0;
   });
 }
 

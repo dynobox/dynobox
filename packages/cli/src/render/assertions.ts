@@ -10,6 +10,7 @@ import {
   extractSkillFiles,
   inspectArtifact,
   stringsFromUnknown,
+  toolEventMatchesUrl,
 } from '@dynobox/evaluators';
 import type {
   HttpEvent,
@@ -173,11 +174,17 @@ function describeObservedFailure(
     }
     const webFetch = webFetchPhrase(assertion);
     if (webFetch !== undefined) {
+      const relevant =
+        assertion.url === undefined
+          ? sameKind
+          : sameKind.filter((event) =>
+              toolEventMatchesUrl(event, assertion.url!),
+            );
       const statuses =
-        assertion.status === undefined
+        assertion.status === undefined || relevant.length === 0
           ? ''
           : ` (observed statuses: ${[
-              ...new Set(sameKind.map((event) => event.status ?? 'unknown')),
+              ...new Set(relevant.map((event) => event.status ?? 'unknown')),
             ].join(', ')})`;
       return `${formatCount(sameKind.length, `${assertion.tool} tool call`)} observed, none ${webFetch}${statuses}`;
     }

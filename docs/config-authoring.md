@@ -345,7 +345,7 @@ Path matchers are valid on `read_file`, `write_file`, `edit_file`, and
 `search_files` tool assertions. They match path fields reported by the harness,
 including common nested fields such as `path`, `file_path`, `filepath`, and
 `file`. Tool assertions may specify at most one matcher kind (a shell command
-matcher, a path matcher, or a `web_fetch` URL matcher).
+matcher, a path matcher, or a `web_fetch` matcher).
 
 `web_fetch` tool assertions can include a URL matcher:
 

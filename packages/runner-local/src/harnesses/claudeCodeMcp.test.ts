@@ -354,6 +354,26 @@ describe('selective Claude Code MCP invocation', () => {
     expect(observation.calls).toEqual([]);
   });
 
+  it('populates tool event statuses from matching tool_result lines', async () => {
+    const {options} = await fixture('tool-results');
+    const result = await runClaudeCodeWithMcp(options);
+    expect(result.toolEvents).toEqual([
+      {
+        kind: 'web_fetch',
+        rawName: 'WebFetch',
+        input: {url: 'https://past.dev/SKILL.md'},
+        status: 'success',
+      },
+      {
+        kind: 'web_fetch',
+        rawName: 'WebFetch',
+        input: {url: 'https://past.dev/missing'},
+        status: 'failure',
+        message: 'HTTP 404',
+      },
+    ]);
+  });
+
   it('keeps concurrent configs, discovery, calls and responses invocation-local', async () => {
     const first = await fixture('call', 'first');
     const second = await fixture('call', 'second');
@@ -543,6 +563,10 @@ if (mode === 'missing-tool') init.tools = ['Read'];
 if (mode !== 'no-init') console.log(JSON.stringify(init));
 let result = 'No tools called.';
 if (mode === 'reported-only') console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'t1',name:'mcp__service__lookup',input:{literal:'value'}}]}}));
+if (mode === 'tool-results') {
+  console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',id:'wf_ok',name:'WebFetch',input:{url:'https://past.dev/SKILL.md'}},{type:'tool_use',id:'wf_bad',name:'WebFetch',input:{url:'https://past.dev/missing'}}]}}));
+  console.log(JSON.stringify({type:'user',message:{content:[{type:'tool_result',tool_use_id:'wf_ok',content:'ok'},{type:'tool_result',tool_use_id:'wf_bad',is_error:true,content:'HTTP 404'}]}}));
+}
 if (mode === 'call') result = JSON.stringify(await rpc('tools/call', {name: 'lookup', arguments: {literal: 'value'}}));
 console.log(JSON.stringify({type: 'result', subtype: 'success', is_error: mode === 'result-error', result, permission_denials: mode === 'permission-denied' ? [{tool_name: 'mcp__service__lookup', tool_use_id: 't1', tool_input: {}}] : []}));
 `;

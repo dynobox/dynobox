@@ -720,4 +720,99 @@ describe('renderAssertionDetails', () => {
       'observed  matched 2 of 3 ordered steps; last matched command "git add README.md"',
     );
   });
+
+  it('scopes web_fetch observed statuses to events matching assertion.url', () => {
+    const job = {
+      id: 'job.1',
+      scenario: {
+        id: 'scenario.web-fetch-status',
+        name: 'web fetch status',
+        prompt: 'p',
+        harnesses: [{id: 'codex'}],
+        setup: [],
+        fixtures: [],
+        cliMocks: {},
+        endpoints: [],
+        assertions: [
+          {
+            id: 'assertion.fetch.both',
+            type: 'tool.called',
+            tool: 'web_fetch',
+            url: 'https://past.dev/SKILL.md',
+            status: 'success',
+          },
+          {
+            id: 'assertion.fetch.other-url',
+            type: 'tool.called',
+            tool: 'web_fetch',
+            url: 'https://past.dev/missing.md',
+            status: 'success',
+          },
+          {
+            id: 'assertion.fetch.status-only',
+            type: 'tool.called',
+            tool: 'web_fetch',
+            status: 'failure',
+          },
+        ],
+      },
+      harness: 'codex',
+      iteration: 0,
+    } satisfies LocalRunnerJob;
+    const result = {
+      assertionResults: [
+        {
+          assertionId: 'assertion.fetch.both',
+          type: 'tool.called',
+          passed: false,
+          message: 'fallback',
+        },
+        {
+          assertionId: 'assertion.fetch.other-url',
+          type: 'tool.called',
+          passed: false,
+          message: 'fallback',
+        },
+        {
+          assertionId: 'assertion.fetch.status-only',
+          type: 'tool.called',
+          passed: false,
+          message: 'fallback',
+        },
+      ],
+      harnessResult: {
+        toolEvents: [
+          {
+            kind: 'web_fetch',
+            rawName: 'web_search',
+            input: {url: 'https://other.example/ok'},
+            status: 'success',
+          },
+          {
+            kind: 'web_fetch',
+            rawName: 'web_search',
+            input: {url: 'https://past.dev/SKILL.md'},
+            status: 'failure',
+            message: 'Internal Error',
+          },
+        ],
+      },
+    } as unknown as LocalRunnerResult;
+
+    const output = renderAssertionDetails(
+      result,
+      assertionByIdForJobs([job]),
+      createRenderContext({usePlainSymbols: true}, {}),
+    );
+
+    expect(output).toContain(
+      'observed  2 web_fetch tool calls observed, none for url "https://past.dev/SKILL.md" with status "success" (observed statuses: failure)',
+    );
+    expect(output).toContain(
+      'observed  2 web_fetch tool calls observed, none for url "https://past.dev/missing.md" with status "success"\n',
+    );
+    expect(output).toContain(
+      'observed  2 web_fetch tool calls observed, none with status "failure" (observed statuses: success, failure)',
+    );
+  });
 });

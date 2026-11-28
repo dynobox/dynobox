@@ -63,6 +63,7 @@ export {
   type ShellCommandMatcherEntry,
   shellCommandMatcherEntry,
 } from './presentation.js';
+export {toolEventMatchesUrl} from './toolAssertions.js';
 export type {
   ArtifactBaseline,
   ArtifactPathState,
