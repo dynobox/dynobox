@@ -82,10 +82,14 @@ export type ToolPathMatcher = {
   readonly path: string;
 };
 
-/** Matcher for `web_fetch` tool assertions: the exact URL that was fetched. */
-export type WebFetchMatcher = {
-  readonly url: string;
-};
+/**
+ * Matcher for `web_fetch` tool assertions. `url` is the exact URL that was
+ * fetched. `status` matches only fetches that the harness adapter recorded
+ * with that outcome; a fetch with no recorded outcome does not match.
+ */
+export type WebFetchMatcher =
+  | {readonly url: string; readonly status?: 'success' | 'failure'}
+  | {readonly url?: string; readonly status: 'success' | 'failure'};
 
 /** Options for `http.called` assertions. */
 export type HttpCalledOptions = {
@@ -194,6 +198,7 @@ export type ToolCalledAssertion<K extends ToolKind = ToolKind> =
             readonly type: 'tool.called';
             readonly tool: 'web_fetch';
             readonly url?: string;
+            readonly status?: 'success' | 'failure';
           }
         : {
             readonly [ASSERTION_BRAND]: true;
@@ -231,6 +236,7 @@ export type ToolNotCalledAssertion<K extends ToolKind = ToolKind> =
             readonly type: 'tool.notCalled';
             readonly tool: 'web_fetch';
             readonly url?: string;
+            readonly status?: 'success' | 'failure';
           }
         : {
             readonly [ASSERTION_BRAND]: true;

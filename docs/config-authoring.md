@@ -345,7 +345,7 @@ Path matchers are valid on `read_file`, `write_file`, `edit_file`, and
 `search_files` tool assertions. They match path fields reported by the harness,
 including common nested fields such as `path`, `file_path`, `filepath`, and
 `file`. Tool assertions may specify at most one matcher kind (a shell command
-matcher, a path matcher, or a `web_fetch` URL matcher).
+matcher, a path matcher, or a `web_fetch` matcher).
 
 `web_fetch` tool assertions can include a URL matcher:
 
@@ -358,6 +358,24 @@ not a host or prefix match: `{url: 'https://evil.example'}` does not match a
 fetch of `https://evil.example/payload`. The matcher reads the top-level `url`
 field of the tool input. Codex page reads (`web_search` items with an
 `open_page` action) are recorded as `web_fetch` with that URL.
+
+A `web_fetch` assertion can also require the outcome of the fetch with
+`status: 'success'` or `status: 'failure'`, with or without a `url`:
+
+- `tool.called('web_fetch', {url: 'https://past.dev/SKILL.md', status: 'success'})`
+- `tool.notCalled('web_fetch', {status: 'success'})`
+
+Without `status`, a failed fetch still counts as a call. With `status`, only
+fetches that the harness adapter recorded with that outcome match. A fetch
+with no recorded outcome does not match either status. The adapters record
+the outcome as follows:
+
+- Claude Code: from the `tool_result` of the tool call. `is_error: true` is a
+  failure.
+- Codex: Codex gives `open_page` items no status. A read is a success when a
+  result has page text (`snippet`, `text`, or `content`). Otherwise it is a
+  failure, and the result title (for example `Internal Error`) is the message.
+- OpenCode, Cursor, and Antigravity: from the status that the harness reports.
 
 ### Commands
 

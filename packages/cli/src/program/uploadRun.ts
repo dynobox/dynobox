@@ -38,6 +38,8 @@ import {
   describeToolEvent,
   isObservedCommand,
   isShellToolEvent,
+  webFetchArgs,
+  webFetchPhrase,
 } from '../render/describe.js';
 import {
   anyOfBranchResults,
@@ -898,9 +900,8 @@ function describeToolStep(
   if (step.path !== undefined) {
     return `tool.called(${step.tool}, path: ${step.path})`;
   }
-  if (step.url !== undefined) {
-    return `tool.called(${step.tool}, url: ${step.url})`;
-  }
+  const webFetch = webFetchArgs(step);
+  if (webFetch !== undefined) return `tool.called(${step.tool}, ${webFetch})`;
   if (step.command === undefined) return `tool.called(${step.tool})`;
   return `tool.called(${step.tool}, ${describeMatcher(step.command)})`;
 }
@@ -915,9 +916,8 @@ function describeToolStepExpectation(
   if (step.path !== undefined) {
     return `${step.tool} tool call for path "${step.path}"`;
   }
-  if (step.url !== undefined) {
-    return `${step.tool} tool call for url "${step.url}"`;
-  }
+  const webFetch = webFetchPhrase(step);
+  if (webFetch !== undefined) return `${step.tool} tool call ${webFetch}`;
   if (step.command === undefined) return `${step.tool} tool call`;
   return describeMatcherExpectation(step.command);
 }

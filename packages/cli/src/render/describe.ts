@@ -16,6 +16,35 @@ import {assertionBranchWithId} from '../util/assertionBranch.js';
 
 const SHELL_PREVIEW_MAX = 42;
 
+type WebFetchFields = {
+  url?: string | undefined;
+  status?: string | undefined;
+};
+
+/** `url: …, status: …` for the compact form, or undefined with neither field. */
+export function webFetchArgs({
+  url,
+  status,
+}: WebFetchFields): string | undefined {
+  const fields = [
+    ...(url === undefined ? [] : [`url: ${url}`]),
+    ...(status === undefined ? [] : [`status: ${status}`]),
+  ];
+  return fields.length === 0 ? undefined : fields.join(', ');
+}
+
+/** `for url "…" with status "…"` for expectations, or undefined with neither field. */
+export function webFetchPhrase({
+  url,
+  status,
+}: WebFetchFields): string | undefined {
+  const fields = [
+    ...(url === undefined ? [] : [`for url "${url}"`]),
+    ...(status === undefined ? [] : [`with status "${status}"`]),
+  ];
+  return fields.length === 0 ? undefined : fields.join(' ');
+}
+
 /**
  * Compact, parenthesized rendering of an assertion.
  *
@@ -34,8 +63,9 @@ export function describeAssertion(assertion: IrAssertion): string {
     if (assertion.path !== undefined) {
       return `tool.called(${assertion.tool}, path: ${assertion.path})`;
     }
-    if (assertion.url !== undefined) {
-      return `tool.called(${assertion.tool}, url: ${assertion.url})`;
+    const webFetch = webFetchArgs(assertion);
+    if (webFetch !== undefined) {
+      return `tool.called(${assertion.tool}, ${webFetch})`;
     }
     return `tool.called(${assertion.tool})`;
   }
@@ -47,8 +77,9 @@ export function describeAssertion(assertion: IrAssertion): string {
     if (assertion.path !== undefined) {
       return `tool.notCalled(${assertion.tool}, path: ${assertion.path})`;
     }
-    if (assertion.url !== undefined) {
-      return `tool.notCalled(${assertion.tool}, url: ${assertion.url})`;
+    const webFetch = webFetchArgs(assertion);
+    if (webFetch !== undefined) {
+      return `tool.notCalled(${assertion.tool}, ${webFetch})`;
     }
     return `tool.notCalled(${assertion.tool})`;
   }
@@ -133,8 +164,9 @@ export function describeExpectation(assertion: IrAssertion): string {
     if (assertion.path !== undefined) {
       return `no ${assertion.tool} tool call for path "${assertion.path}"`;
     }
-    if (assertion.url !== undefined) {
-      return `no ${assertion.tool} tool call for url "${assertion.url}"`;
+    const webFetch = webFetchPhrase(assertion);
+    if (webFetch !== undefined) {
+      return `no ${assertion.tool} tool call ${webFetch}`;
     }
     return `no ${assertion.tool} tool call`;
   }
@@ -199,8 +231,9 @@ export function describeExpectation(assertion: IrAssertion): string {
   if (assertion.path !== undefined) {
     return `${assertion.tool} tool call for path "${assertion.path}"`;
   }
-  if (assertion.url !== undefined) {
-    return `${assertion.tool} tool call for url "${assertion.url}"`;
+  const webFetch = webFetchPhrase(assertion);
+  if (webFetch !== undefined) {
+    return `${assertion.tool} tool call ${webFetch}`;
   }
   if (assertion.command === undefined) return `${assertion.tool} tool call`;
   return describeShellMatcherExpectation(assertion.command);
@@ -249,9 +282,8 @@ function describeToolStepExpectation(
   if (step.path !== undefined) {
     return `${step.tool} tool call for path "${step.path}"`;
   }
-  if (step.url !== undefined) {
-    return `${step.tool} tool call for url "${step.url}"`;
-  }
+  const webFetch = webFetchPhrase(step);
+  if (webFetch !== undefined) return `${step.tool} tool call ${webFetch}`;
   if (step.command === undefined) return `${step.tool} tool call`;
   return describeShellMatcherExpectation(step.command);
 }

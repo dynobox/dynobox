@@ -10,6 +10,7 @@ import {
   extractSkillFiles,
   inspectArtifact,
   stringsFromUnknown,
+  toolEventMatchesUrl,
 } from '@dynobox/evaluators';
 import type {
   HttpEvent,
@@ -45,6 +46,7 @@ import {
   isObservedCommand,
   isShellToolEvent,
   type ObservedCommandEvidence,
+  webFetchPhrase,
 } from './describe.js';
 
 type SequenceEvidence = ToolEvent | ObservedCommandEvidence;
@@ -170,8 +172,21 @@ function describeObservedFailure(
     if (assertion.path !== undefined) {
       return `${formatCount(sameKind.length, `${assertion.tool} tool call`)} observed, none for path "${assertion.path}"`;
     }
-    if (assertion.url !== undefined) {
-      return `${formatCount(sameKind.length, `${assertion.tool} tool call`)} observed, none for url "${assertion.url}"`;
+    const webFetch = webFetchPhrase(assertion);
+    if (webFetch !== undefined) {
+      const relevant =
+        assertion.url === undefined
+          ? sameKind
+          : sameKind.filter((event) =>
+              toolEventMatchesUrl(event, assertion.url!),
+            );
+      const statuses =
+        assertion.status === undefined || relevant.length === 0
+          ? ''
+          : ` (observed statuses: ${[
+              ...new Set(relevant.map((event) => event.status ?? 'unknown')),
+            ].join(', ')})`;
+      return `${formatCount(sameKind.length, `${assertion.tool} tool call`)} observed, none ${webFetch}${statuses}`;
     }
     return fallback;
   }

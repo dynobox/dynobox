@@ -79,7 +79,7 @@ export class ClaudeCodeHarness implements Harness {
       input,
       // `claude -p` waits 3s for data on an open stdin pipe before starting.
       stdin: 'ignore',
-      parseLine: parseClaudeCodeStreamJsonLine,
+      parseLine: createClaudeCodeLineParser(),
     });
   }
 
@@ -136,9 +136,10 @@ export function parseClaudeCodeStreamJson(
   let resultMessage: string | undefined;
   let lastAssistantMessage: string | undefined;
   const toolEvents: ToolEvent[] = [];
+  const parseLine = createClaudeCodeLineParser();
 
   for (const {line, lineNumber} of jsonLines(stdout)) {
-    const parsed = parseClaudeCodeStreamJsonLine(line, lineNumber);
+    const parsed = parseLine(line, lineNumber);
     toolEvents.push(...parsed.toolEvents);
 
     if (parsed.resultMessage !== undefined) {
@@ -156,32 +157,87 @@ export function parseClaudeCodeStreamJson(
   };
 }
 
+/** Parse one stream JSON line with no memory of earlier lines. */
 export function parseClaudeCodeStreamJsonLine(
   line: string,
   lineNumber = 1,
 ): ClaudeCodeParsedLine {
-  const event = parseJsonObjectLine(
-    line,
-    lineNumber,
-    'Claude Code stream JSON line',
-  );
-  const toolEvents = parseToolEvents(event);
-  const resultMessage = parseResultMessage(event);
-  const assistantMessage = parseAssistantMessage(event);
+  return createClaudeCodeLineParser()(line, lineNumber);
+}
 
-  return {
-    toolEvents,
-    ...(resultMessage === undefined ? {} : {resultMessage}),
-    ...(assistantMessage === undefined ? {} : {assistantMessage}),
+export type ClaudeCodeLineParser = (
+  line: string,
+  lineNumber?: number,
+) => ClaudeCodeParsedLine;
+
+/**
+ * Parse the stream JSON lines of one run, in order. Claude Code reports a tool
+ * call as a `tool_use` part, and its outcome as a later `tool_result` part
+ * with the same id. When the result arrives, the parser sets the status of
+ * the event that it returned for the `tool_use`: `failure` when the result
+ * has `is_error: true`, else `success`.
+ */
+export function createClaudeCodeLineParser(): ClaudeCodeLineParser {
+  const pending = new Map<string, ToolEvent>();
+
+  return (line, lineNumber = 1) => {
+    const event = parseJsonObjectLine(
+      line,
+      lineNumber,
+      'Claude Code stream JSON line',
+    );
+    applyToolResults(event, pending);
+
+    const hookEvent = parseToolEvent(event);
+    const toolUses = parseAssistantToolUses(event);
+    for (const {id, toolEvent} of toolUses) {
+      if (id !== undefined) pending.set(id, toolEvent);
+    }
+    const toolEvents = [
+      ...(hookEvent === undefined ? [] : [hookEvent]),
+      ...toolUses.map(({toolEvent}) => toolEvent),
+    ];
+    const resultMessage = parseResultMessage(event);
+    const assistantMessage = parseAssistantMessage(event);
+
+    return {
+      toolEvents,
+      ...(resultMessage === undefined ? {} : {resultMessage}),
+      ...(assistantMessage === undefined ? {} : {assistantMessage}),
+    };
   };
 }
 
-function parseToolEvents(event: JsonObject): ToolEvent[] {
-  const toolEvent = parseToolEvent(event);
-  const assistantEvents = parseAssistantToolEvents(event);
-  return toolEvent === undefined
-    ? assistantEvents
-    : [toolEvent, ...assistantEvents];
+function applyToolResults(
+  event: JsonObject,
+  pending: Map<string, ToolEvent>,
+): void {
+  if (event.type !== 'user') return;
+  const content = messageContent(event);
+  if (!Array.isArray(content)) return;
+
+  for (const part of content) {
+    if (
+      !isRecord(part) ||
+      part.type !== 'tool_result' ||
+      typeof part.tool_use_id !== 'string'
+    ) {
+      continue;
+    }
+    const toolEvent = pending.get(part.tool_use_id);
+    if (toolEvent === undefined) continue;
+    pending.delete(part.tool_use_id);
+
+    if (part.is_error !== true) {
+      toolEvent.status = 'success';
+      continue;
+    }
+    toolEvent.status = 'failure';
+    const message = textFromContent(part.content)?.trim();
+    if (message !== undefined && message.length > 0) {
+      toolEvent.message = message;
+    }
+  }
 }
 
 function parseToolEvent(event: JsonObject): ToolEvent | undefined {
@@ -202,10 +258,12 @@ function parseToolEvent(event: JsonObject): ToolEvent | undefined {
   );
 }
 
-function parseAssistantToolEvents(event: JsonObject): ToolEvent[] {
+function parseAssistantToolUses(
+  event: JsonObject,
+): {id: string | undefined; toolEvent: ToolEvent}[] {
   if (event.type !== 'assistant') return [];
 
-  const content = assistantContent(event);
+  const content = messageContent(event);
   if (!Array.isArray(content)) return [];
 
   return content.flatMap((part) => {
@@ -218,7 +276,15 @@ function parseAssistantToolEvents(event: JsonObject): ToolEvent[] {
       return [];
     }
 
-    return [createToolEvent(part.name, part.input)];
+    return [
+      {
+        id:
+          typeof part.id === 'string' && part.id.length > 0
+            ? part.id
+            : undefined,
+        toolEvent: createToolEvent(part.name, part.input),
+      },
+    ];
   });
 }
 
@@ -252,7 +318,7 @@ function parseAssistantMessage(event: JsonObject): string | undefined {
   return textFromContent(event.content);
 }
 
-function assistantContent(event: JsonObject): unknown {
+function messageContent(event: JsonObject): unknown {
   if (isRecord(event.message)) return event.message.content;
   return event.content;
 }

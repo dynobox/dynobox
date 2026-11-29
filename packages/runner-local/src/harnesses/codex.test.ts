@@ -654,7 +654,6 @@ describe('parseCodexJson', () => {
       rawName: 'web_search',
       input: expect.objectContaining({url: 'https://past.dev/SKILL.md'}),
     });
-    expect(parsed.toolEvents[0]?.status).toBeUndefined();
     expect(parsed.toolEvents[1]).toMatchObject({
       kind: 'web_fetch',
       rawName: 'web_search',
@@ -662,10 +661,163 @@ describe('parseCodexJson', () => {
         url: 'https://past.dev/agent-setup/prompt.md',
       }),
     });
-    expect(parsed.toolEvents[1]?.status).toBeUndefined();
     expect(parsed.toolEvents[2]).toMatchObject({
       kind: 'web_search',
       rawName: 'web_search',
+    });
+    expect(parsed.toolEvents[2]?.status).toBeUndefined();
+  });
+
+  // Shapes from real Codex runs: Codex gives open_page items no status.
+  it('marks a Codex open_page read with page text as a success', () => {
+    const parsed = parseCodexJson(
+      jsonl({
+        type: 'item.completed',
+        item: {
+          type: 'web_search',
+          action: {
+            type: 'open_page',
+            url: 'https://past.dev/agent-setup/prompt.md',
+          },
+          results: [
+            {
+              type: 'text_result',
+              ref_id: 'turn0view0',
+              domain: 'past.dev',
+              url: 'https://past.dev/agent-setup/prompt.md',
+              snippet: 'Total lines: 111',
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'success',
+    });
+    expect(parsed.toolEvents[0]?.message).toBeUndefined();
+  });
+
+  it('marks a Codex open_page read with only a result title as a failure', () => {
+    const parsed = parseCodexJson(
+      jsonl({
+        type: 'item.completed',
+        item: {
+          type: 'web_search',
+          query: 'https://past.dev/SKILL.md',
+          action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+          results: [
+            {
+              type: 'text_result',
+              ref_id: 'turn0view0',
+              title: 'Internal Error',
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'failure',
+      message: 'Internal Error',
+    });
+  });
+
+  it('marks a Codex open_page read with no results as a failure', () => {
+    const parsed = parseCodexJson(
+      jsonl({
+        type: 'item.completed',
+        item: {
+          type: 'web_search',
+          action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+        },
+      }),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'failure',
+      message: 'open_page returned no page text.',
+    });
+  });
+
+  it('marks a Codex open_page read with structured content text blocks as a success', () => {
+    const parsed = parseCodexJson(
+      jsonl({
+        type: 'item.completed',
+        item: {
+          type: 'web_search',
+          action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+          results: [
+            {
+              type: 'text_result',
+              content: [{type: 'text', text: '# Skill docs'}],
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'success',
+    });
+  });
+
+  it('does not let item status "completed" mask a failed open_page result list', () => {
+    const parsed = parseCodexJson(
+      jsonl({
+        type: 'item.completed',
+        item: {
+          type: 'web_search',
+          status: 'completed',
+          action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+          results: [{type: 'text_result', title: 'Internal Error'}],
+        },
+      }),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'failure',
+      message: 'Internal Error',
+    });
+  });
+
+  it('keeps an explicit status that Codex reports when open_page has no results list', () => {
+    const parsed = parseCodexJson(
+      jsonl(
+        {
+          type: 'item.completed',
+          item: {
+            type: 'web_search',
+            status: 'completed',
+            action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+          },
+        },
+        {
+          type: 'item.completed',
+          item: {
+            type: 'web_search',
+            status: 'failed',
+            action: {type: 'open_page', url: 'https://past.dev/SKILL.md'},
+            results: [{type: 'text_result', snippet: 'partial'}],
+            error: 'Request timed out',
+          },
+        },
+      ),
+    );
+
+    expect(parsed.toolEvents[0]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'success',
+    });
+    expect(parsed.toolEvents[1]).toMatchObject({
+      kind: 'web_fetch',
+      status: 'failure',
+      message: 'Request timed out',
     });
   });
 

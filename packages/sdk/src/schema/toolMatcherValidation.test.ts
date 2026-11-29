@@ -210,4 +210,37 @@ describe('toolMatcherValidation', () => {
     ]);
     expect(allowed).toHaveLength(0);
   });
+
+  it('rejects status matchers on non-web_fetch tools and allows them on web_fetch', () => {
+    const rejected = collectIssues((ctx) => {
+      addToolMatcherIssues(
+        ctx,
+        [],
+        {toolKind: 'shell', statusMatcher: 'success'},
+        {shellMatcherField: 'command', pathMatcherField: 'path'},
+        TOOL_MATCHER_MESSAGES,
+      );
+    });
+    const allowed = collectIssues((ctx) => {
+      addToolMatcherIssues(
+        ctx,
+        [],
+        {
+          toolKind: 'web_fetch',
+          urlMatcher: 'https://past.dev/SKILL.md',
+          statusMatcher: 'success',
+        },
+        {shellMatcherField: 'command', pathMatcherField: 'path'},
+        TOOL_MATCHER_MESSAGES,
+      );
+    });
+
+    expect(rejected).toEqual([
+      expect.objectContaining({
+        path: ['status'],
+        message: TOOL_MATCHER_MESSAGES.statusMatcherOnlyOnWebFetch,
+      }),
+    ]);
+    expect(allowed).toHaveLength(0);
+  });
 });

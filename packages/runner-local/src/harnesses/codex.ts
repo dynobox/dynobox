@@ -386,11 +386,21 @@ function parseToolEvent(
       typeof candidate.action.url === 'string'
         ? candidate.action.url
         : undefined;
+    const reported = parseStatus(candidate, event);
+    // Item-level `status: "completed"` can still carry a failed result list
+    // (like `mcp_tool_call` with `result.isError`), so inspect `results` when
+    // present instead of letting `"completed"` mask an error title.
+    const outcome: OpenPageOutcome =
+      reported === 'failure'
+        ? {status: 'failure'}
+        : reported === 'success' && !Array.isArray(candidate.results)
+          ? {status: 'success'}
+          : openPageOutcome(candidate);
     return createToolEvent(
       'web_search',
       {...candidate, ...(url === undefined ? {} : {url})},
-      parseStatus(candidate, event),
-      parseFailureMessage(candidate, event),
+      outcome.status,
+      parseFailureMessage(candidate, event) ?? outcome.message,
       'web_fetch',
     );
   }
@@ -418,6 +428,41 @@ function parseToolEvent(
 
 function isOpenPageAction(value: unknown): value is JsonObject {
   return isRecord(value) && value.type === 'open_page';
+}
+
+/**
+ * Codex gives open_page items no status. A read that worked has page text in
+ * a result `snippet`, `text`, or `content`. A failed read has only a result
+ * title, for example "Internal Error", so that title is the failure message.
+ * The title text is not matched: the outcome depends only on page text.
+ */
+type OpenPageOutcome = {
+  status: NonNullable<ToolEvent['status']>;
+  message?: string;
+};
+
+function openPageOutcome(candidate: JsonObject): OpenPageOutcome {
+  const results = Array.isArray(candidate.results)
+    ? candidate.results.filter(isRecord)
+    : [];
+  if (results.some(hasPageText)) return {status: 'success'};
+  const title = results
+    .map((result) => result.title)
+    .find(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
+    );
+  return {
+    status: 'failure',
+    message: title?.trim() ?? 'open_page returned no page text.',
+  };
+}
+
+function hasPageText(result: JsonObject): boolean {
+  return ['snippet', 'text', 'content'].some((key) => {
+    const text = textFromContent(result[key])?.trim();
+    return text !== undefined && text.length > 0;
+  });
 }
 
 function parseRawToolName(candidate: JsonObject): string | undefined {

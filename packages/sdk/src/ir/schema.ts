@@ -12,6 +12,7 @@ import {
   isToolAssertionKind,
   SHELL_COMMAND_MATCHER_SHAPE_MESSAGE,
   TOOL_MATCHER_MESSAGES,
+  toolStatusMatcherSchema,
   validateToolAssertionNode,
 } from '../schema/toolMatcherValidation.js';
 import {irScenarioUserSchema} from '../schema/user.js';
@@ -164,6 +165,7 @@ const irToolCalledAssertionNodeSchema = z.object({
   command: shellCommandMatcherSchema.optional(),
   path: z.string().min(1).optional(),
   url: z.url().optional(),
+  status: toolStatusMatcherSchema.optional(),
 });
 
 const irToolCalledAssertionSchema = irAssertionBaseSchema.merge(
@@ -176,6 +178,7 @@ const irToolNotCalledAssertionNodeSchema = z.object({
   command: shellCommandMatcherSchema.optional(),
   path: z.string().min(1).optional(),
   url: z.url().optional(),
+  status: toolStatusMatcherSchema.optional(),
 });
 
 const irToolNotCalledAssertionSchema = irAssertionBaseSchema.merge(
