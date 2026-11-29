@@ -180,7 +180,7 @@ describe('runStreamingHarness', () => {
         prompt: '',
         workDir: process.cwd(),
         env: {},
-        timeoutMs: 150,
+        timeoutMs: 1000,
         onToolEvent: (event) => events.push(event),
       },
       parseLine: (line) => ({

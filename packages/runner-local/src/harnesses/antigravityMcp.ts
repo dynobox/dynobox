@@ -23,7 +23,7 @@ import {
 } from '../mcpMocks/errors.js';
 import {mcpProcessOutput, probeMcpVersion} from '../mcpMocks/process.js';
 import {mcpProxyEnv} from '../mcpMocks/proxyEnv.js';
-import {startOwnedProcess} from '../processGroup.js';
+import {didProcessTimeOut, startOwnedProcess} from '../processGroup.js';
 import {
   createAntigravityAcpParser,
   parseAntigravityJson,
@@ -472,6 +472,12 @@ async function runSession(options: {
     // Deadline/cancellation takes precedence over the resulting EOF error.
     try {
       remaining();
+      if (didProcessTimeOut(native, child)) {
+        cause = new McpHarnessError(
+          'timed_out',
+          'MCP run exceeded its timeout.',
+        );
+      }
     } catch (deadlineError) {
       cause = deadlineError;
     }

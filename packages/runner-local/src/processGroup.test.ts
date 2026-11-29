@@ -6,7 +6,11 @@ import {join} from 'node:path';
 
 import {afterEach, expect, it, vi} from 'vitest';
 
-import {cancelProcessGroupOnAbort, startOwnedProcess} from './processGroup.js';
+import {
+  cancelProcessGroupOnAbort,
+  didProcessTimeOut,
+  startOwnedProcess,
+} from './processGroup.js';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -67,9 +71,7 @@ it.skipIf(process.platform === 'win32').each(['timeout', 'stop', 'exit'])(
       if (mode === 'exit') child.kill();
       const result = await child;
       expect(result.failed).toBe(true);
-      expect(result.timedOut === true || child.timedOut()).toBe(
-        mode === 'timeout',
-      );
+      expect(didProcessTimeOut(result, child)).toBe(mode === 'timeout');
       await vi.waitFor(() =>
         expect(() => process.kill(childPid!, 0)).toThrow(),
       );
@@ -87,6 +89,25 @@ it.skipIf(process.platform === 'win32').each(['timeout', 'stop', 'exit'])(
     }
   },
 );
+
+it('does not mark an aborted process as timed out', async () => {
+  const abort = new AbortController();
+  const child = startOwnedProcess(
+    process.execPath,
+    ['-e', 'setInterval(() => {}, 1000)'],
+    {
+      cwd: process.cwd(),
+      env: process.env,
+      reject: false,
+      timeout: 5000,
+      cancelSignal: abort.signal,
+    },
+  );
+  setTimeout(() => abort.abort(), 50);
+  const result = await child;
+  expect(result.failed).toBe(true);
+  expect(didProcessTimeOut(result, child)).toBe(false);
+});
 it
   .skipIf(process.platform === 'win32')
   .each(['exit', 'exception', 'SIGHUP', 'SIGTERM', 'double-SIGINT'])(

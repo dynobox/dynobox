@@ -748,12 +748,13 @@ export async function runJob(
         artifacts,
         harnessVersion: await harnessVersion,
         diagnostics: [
-          error instanceof ConversationError ||
           error instanceof HarnessTimeoutError
-            ? error.message
-            : mcpMessage !== undefined
-              ? `MCP harness execution failed: ${mcpMessage}`
-              : `Harness "${harness.id}" failed to run: ${errorMessage(error)}`,
+            ? harnessTimeoutDiagnostic(harness.id, options.timeoutMs)
+            : error instanceof ConversationError
+              ? error.message
+              : mcpMessage !== undefined
+                ? `MCP harness execution failed: ${mcpMessage}`
+                : `Harness "${harness.id}" failed to run: ${errorMessage(error)}`,
           ...cliMockFailures.map((failure) => failure.message),
           ...(httpCapture?.failures ?? []),
         ],
@@ -825,7 +826,7 @@ export async function runJob(
             ? []
             : permissionWarningsFromToolEvents(partialResult.toolEvents)),
           ...permissionWarningsFromHarnessFailure(harnessOutput, {
-            transcript: partialResult?.transcript ?? harnessOutput.stdout,
+            transcript: harnessOutput.stdout,
           }),
         ],
         timing: buildTiming({

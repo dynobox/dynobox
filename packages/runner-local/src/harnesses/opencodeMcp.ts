@@ -311,7 +311,7 @@ export async function runOpenCodeWithMcp(options: {
         server.stdout?.off('data', listening);
         try {
           remaining();
-          if (result.timedOut)
+          if (didProcessTimeOut(result, server))
             throw new McpHarnessError(
               'timed_out',
               'MCP run exceeded its timeout.',
@@ -530,7 +530,7 @@ export async function runOpenCodeWithMcp(options: {
     const completed = await cli;
     output = mcpProcessOutput(completed, Date.now() - started);
     remaining();
-    if (completed.timedOut)
+    if (didProcessTimeOut(completed, cli))
       throw new McpHarnessError('timed_out', 'MCP run exceeded its timeout.');
     const records = jsonRecords(completed.stdout);
     if (completed.failed || records.some((record) => record.type === 'error'))

@@ -121,6 +121,7 @@ describe('MCP adapter availability', () => {
     const result = await pending;
     expect(prepareMcp).toHaveBeenCalledOnce();
     expect(result.status).toBe('harness_failed');
+    expect(result.timedOut).toBe(true);
     expect(result.mcp?.failures).toEqual(['timed_out']);
     expect(harness.inputs).toEqual([]);
   });
