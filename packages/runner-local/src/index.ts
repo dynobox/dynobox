@@ -637,14 +637,24 @@ export async function runJob(
         options.signal?.throwIfAborted();
         if (turn.output.timedOut === true) {
           harnessTimedOut = true;
+          let partialResult: HarnessResult | undefined;
           try {
-            let partialResult = harness.extractResult(turn.output);
+            partialResult = harness.extractResult(turn.output);
             if (turn.toolEvents !== undefined)
               partialResult = {...partialResult, toolEvents: turn.toolEvents};
             turnResults.push(partialResult);
           } catch {
             // A timed-out process can leave truncated output; keep raw logs and
             // report the timeout rather than a parse failure.
+          }
+          if (user !== undefined) {
+            turns.push({
+              prompt,
+              ...(partialResult?.finalMessage === undefined
+                ? {}
+                : {finalMessage: partialResult.finalMessage}),
+              durationMs: turn.output.durationMs,
+            });
           }
           break;
         }
@@ -769,7 +779,7 @@ export async function runJob(
     options.signal?.throwIfAborted();
 
     // --- 10. Seal MCP evidence before verification can mutate the workspace.
-    await finalizeMcp(harnessOutput.exitCode === 0);
+    await finalizeMcp(!harnessTimedOut && harnessOutput.exitCode === 0);
     // --- Finalize other harness-phase mocks; extract + validate result -----
     await cliMockController?.finalizePendingCalls();
     const httpEvents = httpCapture?.events ?? [];
@@ -809,6 +819,14 @@ export async function runJob(
           harnessTimeoutDiagnostic(harness.id, options.timeoutMs),
           ...harnessCliMockFailures.map((failure) => failure.message),
           ...httpMockFailures,
+        ],
+        warnings: [
+          ...(partialResult === undefined
+            ? []
+            : permissionWarningsFromToolEvents(partialResult.toolEvents)),
+          ...permissionWarningsFromHarnessFailure(harnessOutput, {
+            transcript: partialResult?.transcript ?? harnessOutput.stdout,
+          }),
         ],
         timing: buildTiming({
           setupMs,

@@ -17,6 +17,7 @@ import type {Transport} from '@modelcontextprotocol/sdk/shared/transport.js';
 import {execaCommand} from 'execa';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import {HarnessTimeoutError} from './diagnostics.js';
 import {FakeHarness} from './harnesses/fake.js';
 import type {
   Harness,
@@ -2803,5 +2804,108 @@ describe('job timeout handling', () => {
     expect(result.status).toBe('harness_failed');
     expect(result.timedOut).toBe(true);
     expect(result.diagnostics).toEqual(['Simulated user (codex) timed out.']);
+  });
+
+  it('preserves timedOut when a simulated user throws HarnessTimeoutError', async () => {
+    const agent: Harness = {
+      id: 'claude-code',
+      async run() {
+        return {
+          exitCode: 0,
+          stdout: 'Need more info.',
+          stderr: '',
+          durationMs: 5,
+        };
+      },
+      extractResult(raw) {
+        return {
+          exitCode: raw.exitCode,
+          durationMs: raw.durationMs,
+          transcript: raw.stdout,
+          finalMessage: raw.stdout,
+          toolEvents: [],
+          sessionId: 'ses-1',
+        };
+      },
+    };
+    const persona: Harness = {
+      id: 'opencode',
+      async run() {
+        throw new HarnessTimeoutError(
+          'Harness "opencode" timed out after 50ms.',
+        );
+      },
+      extractResult() {
+        throw new Error('unreachable');
+      },
+    };
+
+    const result = await runJob(
+      createJob({
+        user: {
+          persona: 'A terse engineer.',
+          harness: 'opencode',
+          maxTurns: 3,
+        },
+      }),
+      {
+        scratchRoot: createScratchRoot(),
+        harnesses: [agent, persona],
+        timeoutMs: 200,
+      },
+    );
+
+    expect(result.status).toBe('harness_failed');
+    expect(result.timedOut).toBe(true);
+    expect(result.diagnostics).toEqual([
+      'Simulated user (opencode) timed out.',
+    ]);
+  });
+
+  it('records the timed-out turn in result.turns and preserves permission warnings', async () => {
+    let call = 0;
+    const harness: Harness = {
+      id: 'claude-code',
+      async run() {
+        call += 1;
+        return call === 1
+          ? {
+              exitCode: 0,
+              stdout: 'Turn 1 done.',
+              stderr: '',
+              durationMs: 10,
+            }
+          : {
+              exitCode: 1,
+              stdout: '',
+              stderr: 'Error: Permission denied waiting for approval',
+              durationMs: 50,
+              timedOut: true,
+            };
+      },
+      extractResult(raw) {
+        return {
+          exitCode: raw.exitCode,
+          durationMs: raw.durationMs,
+          transcript: raw.stdout,
+          finalMessage: raw.stdout || undefined,
+          toolEvents: [],
+          sessionId: 'ses-1',
+        };
+      },
+    };
+
+    const result = await runJob(createJob({user: {replies: ['Continue.']}}), {
+      scratchRoot: createScratchRoot(),
+      harnesses: [harness],
+      timeoutMs: 100,
+    });
+
+    expect(result.status).toBe('harness_failed');
+    expect(result.timedOut).toBe(true);
+    expect(result.turns).toHaveLength(2);
+    expect(result.turns?.[1]).toEqual({prompt: 'Continue.', durationMs: 50});
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]?.kind).toBe('permission_denied');
   });
 });

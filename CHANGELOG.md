@@ -10,13 +10,14 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ### `dynobox` (CLI)
 
-- `dynobox run` now enforces a default per-job timeout of `3m` for the first
+- `dynobox run` now enforces a default harness timeout of `3m` for the first
   turn plus `2m` for each additional turn in multi-turn scenarios (`5m` for a
   2-turn scenario, `11m` for a 5-turn persona). Override it with
   `--timeout <duration>` (for example `90s`, `5m`, `1m30s`, `500ms`, or
-  `none`/`0` to disable). Timed-out jobs stop their harness process group,
-  report a timeout diagnostic, keep partial debug output, and increment
-  `timedOut` in run telemetry.
+  `none`/`0` to disable); it bounds the harness and conversation phase (and MCP
+  setup), not `setup` or `verify.command`. Timed-out jobs stop their harness
+  process group, report a timeout diagnostic, keep partial debug output, and
+  increment `timedOut` in run telemetry.
 - Assertion titles for `transcript.contains`, `finalMessage.contains`, and
   `artifact.contains` now include the text they look for, for example
   `finalMessage.contains("done")`. This applies to terminal output and to

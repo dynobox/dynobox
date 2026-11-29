@@ -71,6 +71,14 @@ export function startOwnedProcess(
   };
 }
 
+/** Whether a process timed out via execa's timer or `startOwnedProcess`'s timer. */
+export function didProcessTimeOut(
+  result: {timedOut?: boolean},
+  child?: {timedOut?: () => boolean},
+): boolean {
+  return result.timedOut === true || child?.timedOut?.() === true;
+}
+
 /** Stop an owned group synchronously when Dynobox exits; returns an unregister function. */
 export function stopProcessGroupOnExit(
   subprocess: Pick<ChildProcess, 'pid' | 'kill'>,

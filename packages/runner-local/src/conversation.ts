@@ -2,7 +2,7 @@ import {rm} from 'node:fs/promises';
 
 import type {IrScenarioUser} from '@dynobox/sdk/ir';
 
-import {errorMessage} from './diagnostics.js';
+import {errorMessage, HarnessTimeoutError} from './diagnostics.js';
 import type {
   Harness,
   HarnessResult,
@@ -83,6 +83,12 @@ export async function nextUserMessage(
   } catch (error) {
     options.signal?.throwIfAborted();
     if (error instanceof ConversationError) throw error;
+    if (error instanceof HarnessTimeoutError) {
+      throw new ConversationTimeoutError(
+        `Simulated user (${harness.id}) timed out.`,
+        {cause: error},
+      );
+    }
     throw new ConversationError(
       `Simulated user (${harness.id}) failed: ${errorMessage(error)}`,
       {cause: error},

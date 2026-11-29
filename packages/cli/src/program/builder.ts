@@ -88,7 +88,7 @@ export function buildProgram(input: BuildProgramInput): Command {
     .option('--iterations <count>', 'run each scenario/harness pair N times')
     .option(
       '--timeout <duration>',
-      'per-job timeout (e.g. 90s, 5m, 1m30s, 500ms, or none); defaults to 3m plus 2m per extra turn',
+      'harness timeout per job (e.g. 90s, 5m, 1m30s, 500ms, or none); defaults to 3m plus 2m per extra turn',
     )
     .option('--quiet', 'print compact CI-friendly output')
     .option('--verbose', 'expand scenario details even when passing')

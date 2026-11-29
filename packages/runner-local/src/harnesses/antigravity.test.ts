@@ -426,6 +426,29 @@ JSONL
       ).toolEvents,
     ).toEqual([]);
   });
+
+  it('marks output as timedOut when Antigravity exits with a TIMEOUT result', async () => {
+    const scratchRoot = createScratchRoot();
+    const executable = join(scratchRoot, 'fake-agy');
+    writeFileSync(
+      executable,
+      `#!/bin/sh
+printf '%s\\n' '{"event":"result","result":{"status":"TIMEOUT","error":"print timeout exceeded"}}'
+exit 1
+`,
+      {mode: 0o755},
+    );
+    const harness = new AntigravityHarness({executable});
+
+    const output = await harness.run({
+      prompt: 'Hang.',
+      workDir: scratchRoot,
+      env: {HOME: scratchRoot},
+      timeoutMs: 5000,
+    });
+
+    expect(output.timedOut).toBe(true);
+  });
 });
 
 describe('Antigravity ACP transcript', () => {

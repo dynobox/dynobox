@@ -81,7 +81,7 @@ export class AntigravityHarness implements Harness {
     const home = input.env.HOME ?? process.env.HOME;
     await removeDynoboxProjectRecords(home);
     try {
-      return await runStreamingHarness({
+      const output = await runStreamingHarness({
         executable: this.executable,
         args: buildAntigravityArgs(
           workDir,
@@ -99,6 +99,15 @@ export class AntigravityHarness implements Harness {
         stdin: 'ignore',
         parseLine: parseAntigravityJsonLine,
       });
+      // If AGY's own --print-timeout fires slightly before Node's timer, mark
+      // the run timed out so runJob and telemetry classify it consistently.
+      if (
+        output.timedOut !== true &&
+        isAntigravityTimeoutOutput(output.stdout)
+      ) {
+        return {...output, timedOut: true};
+      }
+      return output;
     } finally {
       // `--new-project` leaves a record for this work directory behind.
       await removeDynoboxProjectRecords(home, workDir);
@@ -384,6 +393,33 @@ function parseResult(result: JsonObject): AntigravityParsedLine {
     ...(terminalFailure ? {terminalFailure: true} : {}),
     ...(deniedMcp ? {deniedMcp: true} : {}),
   };
+}
+
+const ANTIGRAVITY_TIMEOUT_STATUSES = new Set([
+  'TIMEOUT',
+  'TIMED_OUT',
+  'DEADLINE_EXCEEDED',
+]);
+
+function isAntigravityTimeoutOutput(stdout: string): boolean {
+  for (const {line} of jsonLines(stdout)) {
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (
+      isRecord(event) &&
+      event.event === 'result' &&
+      isRecord(event.result) &&
+      typeof event.result.status === 'string' &&
+      ANTIGRAVITY_TIMEOUT_STATUSES.has(event.result.status.toUpperCase())
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function normalizeToolInput(input: unknown): unknown {

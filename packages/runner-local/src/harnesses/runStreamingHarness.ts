@@ -1,4 +1,4 @@
-import {startOwnedProcess} from '../processGroup.js';
+import {didProcessTimeOut, startOwnedProcess} from '../processGroup.js';
 import type {HarnessInput, HarnessRunOutput, ToolEvent} from './types.js';
 
 export type ParsedToolEventLine = {
@@ -66,7 +66,7 @@ export async function runStreamingHarness(
 
   try {
     const result = await subprocess;
-    const timedOut = result.timedOut === true || subprocess.timedOut();
+    const timedOut = didProcessTimeOut(result, subprocess);
     // A timed-out process can leave a truncated JSON line; skip flushing it.
     if (!timedOut) streamParser.flush();
     const stdout = result.stdout ?? '';

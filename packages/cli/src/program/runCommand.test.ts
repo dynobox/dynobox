@@ -1700,7 +1700,8 @@ describe('dynobox run — failures and diagnostics', () => {
       {harnesses: [defaultHarness]},
     );
     expect(defaultRun.exitCode).toBe(0);
-    expect(defaultHarness.inputs[0]?.timeoutMs).toBe(180_000);
+    expect(defaultHarness.inputs[0]?.timeoutMs).toBeGreaterThan(175_000);
+    expect(defaultHarness.inputs[0]?.timeoutMs).toBeLessThanOrEqual(180_000);
 
     const overrideHarness = new CapturingHarness('claude-code');
     const overrideRun = await executeCli(
@@ -1708,7 +1709,8 @@ describe('dynobox run — failures and diagnostics', () => {
       {harnesses: [overrideHarness]},
     );
     expect(overrideRun.exitCode).toBe(0);
-    expect(overrideHarness.inputs[0]?.timeoutMs).toBe(45_000);
+    expect(overrideHarness.inputs[0]?.timeoutMs).toBeGreaterThan(40_000);
+    expect(overrideHarness.inputs[0]?.timeoutMs).toBeLessThanOrEqual(45_000);
 
     const disabledHarness = new CapturingHarness('claude-code');
     const disabledRun = await executeCli(

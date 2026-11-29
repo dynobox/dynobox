@@ -131,7 +131,7 @@ printf 'run\\n' > '${runLog}'
         env: {},
         timeoutMs: 50,
       }),
-    ).rejects.toThrow('OpenCode invocation timed out after 50 milliseconds');
+    ).rejects.toThrow('Harness "opencode" timed out after 50ms.');
     expect(existsSync(runLog)).toBe(false);
   });
 

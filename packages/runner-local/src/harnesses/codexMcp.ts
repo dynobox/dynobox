@@ -9,7 +9,7 @@ import {
   probeMcpVersion,
 } from '../mcpMocks/process.js';
 import {mcpProxyEnv} from '../mcpMocks/proxyEnv.js';
-import {startOwnedProcess} from '../processGroup.js';
+import {didProcessTimeOut, startOwnedProcess} from '../processGroup.js';
 import {
   codexExecOptions,
   createCodexToolEventDeduper,
@@ -251,7 +251,7 @@ async function readDefinition(
   processOptions: Parameters<typeof startOwnedProcess>[2],
   remaining: () => number,
 ): Promise<RecordValue> {
-  const result = await startOwnedProcess(
+  const child = startOwnedProcess(
     executable,
     [...args, 'mcp', 'get', '--json', '--', name],
     {
@@ -260,9 +260,10 @@ async function readDefinition(
       timeout: Math.min(5000, remaining()),
     },
   );
+  const result = await child;
   try {
     remaining();
-    if (result.timedOut)
+    if (didProcessTimeOut(result, child))
       throw new McpHarnessError(
         'timed_out',
         'Codex MCP configuration check exceeded its timeout.',

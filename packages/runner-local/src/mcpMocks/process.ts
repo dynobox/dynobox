@@ -1,6 +1,6 @@
 import {lineSplitter} from '../harnesses/runStreamingHarness.js';
 import type {HarnessRunOutput} from '../harnesses/types.js';
-import {startOwnedProcess} from '../processGroup.js';
+import {didProcessTimeOut, startOwnedProcess} from '../processGroup.js';
 import {McpHarnessError} from './errors.js';
 
 export function mcpProcessOutput(
@@ -22,11 +22,15 @@ export async function probeMcpVersion(
   remaining: () => number,
   validate: (probe: Awaited<ReturnType<typeof startOwnedProcess>>) => string,
 ): Promise<string> {
-  const probe = await startOwnedProcess(executable, ['--version'], {
+  const child = startOwnedProcess(executable, ['--version'], {
     ...options,
     stdin: 'ignore',
     timeout: Math.min(5000, remaining()),
   });
+  const probe = await child;
+  if (didProcessTimeOut(probe, child)) {
+    (probe as {timedOut: boolean}).timedOut = true;
+  }
   try {
     remaining();
     return validate(probe);
@@ -74,7 +78,9 @@ export async function collectMcpProcess(
   child.stdout?.setEncoding('utf8');
   child.stdout?.on('data', (chunk: string) => lines.write(chunk));
   const result = await child;
+  const timedOut = didProcessTimeOut(result, child);
+  if (timedOut) (result as {timedOut: boolean}).timedOut = true;
   // A timed-out process leaves a truncated line; report the timeout, not a parse error.
-  if (!result.timedOut) lines.flush();
+  if (!timedOut) lines.flush();
   return {result, failure};
 }

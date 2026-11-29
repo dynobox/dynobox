@@ -206,9 +206,12 @@ validated config and a final summary record.
                            repeat or comma-separate for multiple patterns.
 --iterations <count>       Run each selected scenario/harness pair this many
                            times. Defaults to 1.
---timeout <duration>       Per-job timeout (for example `90s`, `5m`, `1m30s`,
-                           `500ms`, or `none` / `0` to disable). Defaults to 3m
-                           for the first turn plus 2m per additional turn.
+--timeout <duration>       Harness timeout per job (for example `90s`, `5m`,
+                           `1m30s`, `500ms`, or `none` / `0` to disable).
+                           Applies to the harness and conversation phase (and
+                           MCP setup), not `setup` or `verify.command`.
+                           Defaults to 3m for the first turn plus 2m per
+                           additional turn.
 --quiet                    Print compact CI-friendly output.
 --verbose                  Expand every job with phase and assertion details.
 --debug                    Include verbose details plus work dirs, artifact
