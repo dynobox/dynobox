@@ -8,6 +8,10 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+---
+
+## dynobox@0.21.0 — 2026-11-29
+
 ### `dynobox` (CLI)
 
 - `dynobox run` now enforces a default harness timeout of `3m` for the first
@@ -18,39 +22,37 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
   setup), not `setup` or `verify.command`. Timed-out jobs stop their harness
   process group, report a timeout diagnostic, keep partial debug output, and
   increment `timedOut` in run telemetry.
-- Assertion titles for `transcript.contains`, `finalMessage.contains`, and
-  `artifact.contains` now include the text they look for, for example
-  `finalMessage.contains("done")`. This applies to terminal output and to
-  uploaded run summaries.
+- `http.called` and `http.notCalled` now support `json` (partial deep match) and
+  `bodyIncludes` (substring match) request body assertions, backed by recorded
+  request bodies from the HTTP proxy.
+- `tool.called("web_fetch", ...)` and `tool.notCalled("web_fetch", ...)` now
+  support exact `url` and `status` (`"success"` or `"failure"`) matchers. A
+  fetch with no recorded outcome matches neither status.
 - `command.called` and `command.notCalled` now parse multi-line scripts and
   commands inside shell control-flow blocks (`if`/`elif`/`else`/`fi`, `for`,
   `while`, `until`), including condition commands. Heredoc bodies and `#`
   comments are not parsed as commands. `case` blocks are not supported.
-- `http.called` and `http.notCalled` now support `json` (partial deep match) and
-  `bodyIncludes` (substring match) request body assertions, backed by recorded
-  request bodies from the HTTP proxy.
 - Codex `web_search` items with `action.type: "open_page"` are now recorded as
-  `web_fetch` events with `input.url` set to `action.url`.
-- `tool.called("web_fetch", ...)` and `tool.notCalled("web_fetch", ...)` now
-  support an exact `url` matcher.
-- `tool.called("web_fetch", ...)` and `tool.notCalled("web_fetch", ...)` now
-  support a `status` matcher (`"success"` or `"failure"`). A fetch with no
-  recorded outcome matches neither status.
-- Codex `open_page` reads now have a status: `success` when a result has page
-  text, otherwise `failure` with the result title as the message. Before, a
-  failed read (for example "Internal Error") had no status.
+  `web_fetch` events with `input.url` set to `action.url` and a status
+  (`success` when a result has page text, otherwise `failure` with the result
+  title as the message).
 - Claude Code tool events now get their status from the matching
   `tool_result`: `failure` when it has `is_error: true`, otherwise `success`.
   Before, events from `tool_use` parts had no status.
+- Assertion titles for `transcript.contains`, `finalMessage.contains`, and
+  `artifact.contains` now include the text they look for, for example
+  `finalMessage.contains("done")`. This applies to terminal output and to
+  uploaded run summaries.
+
+## @dynobox/sdk@0.13.0 — 2026-11-29
 
 ### `@dynobox/sdk`
 
 - Add `json` and `bodyIncludes` options to `http.called` and `http.notCalled`
   (`HttpCalledOptions`, `HttpNotCalledOptions`).
-- Add an exact `url` matcher to `tool.called("web_fetch", ...)` and
-  `tool.notCalled("web_fetch", ...)` (`WebFetchMatcher`).
-- Add a `status` option (`"success" | "failure"`) to `WebFetchMatcher`. A
-  `WebFetchMatcher` needs `url`, `status`, or both.
+- Add `WebFetchMatcher` to `tool.called("web_fetch", ...)` and
+  `tool.notCalled("web_fetch", ...)`, supporting an exact `url`, a `status`
+  (`"success" | "failure"`), or both.
 
 ---
 
