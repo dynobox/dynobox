@@ -27,7 +27,7 @@ import {
   probeMcpVersion,
 } from '../mcpMocks/process.js';
 import {mcpProxyEnv} from '../mcpMocks/proxyEnv.js';
-import {startOwnedProcess} from '../processGroup.js';
+import {didProcessTimeOut, startOwnedProcess} from '../processGroup.js';
 import {
   buildCursorArgs,
   createCursorToolEventDeduper,
@@ -338,13 +338,14 @@ export async function runCursorWithMcp(options: {
       {mode: 0o600},
     );
     const command = async (args: string[], label: string) => {
-      const result = await startOwnedProcess(executable, [...extras, ...args], {
+      const child = startOwnedProcess(executable, [...extras, ...args], {
         ...processOptions,
         timeout: Math.min(30000, remaining()),
       });
+      const result = await child;
       output = snapshot(result);
       remaining();
-      if (result.timedOut)
+      if (didProcessTimeOut(result, child))
         throw new McpHarnessError(
           'timed_out',
           `Cursor ${label} exceeded its timeout.`,

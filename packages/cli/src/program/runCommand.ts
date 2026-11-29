@@ -84,12 +84,14 @@ import {
 } from './identityApi.js';
 import {
   buildRunJobOptions,
+  resolveJobRunOptions,
   validateHarnessOverrides,
   validateIterations,
   validateModelOverrides,
   validatePermissionModeOverride,
   validateReporterFormat,
   validateScenarioFilters,
+  validateTimeout,
 } from './options.js';
 import {runScenarioExecutions, type ScenarioExecution} from './runJobs.js';
 import {buildRunTelemetryEvents} from './telemetry.js';
@@ -108,6 +110,7 @@ export type RunCommandFlags = {
   saveRun?: boolean;
   scenario?: string[];
   iterations?: string;
+  timeout?: string;
   permissionMode?: string;
   config?: string;
 };
@@ -158,6 +161,11 @@ export async function runCommandAction(
   );
   const iterations = validateIterationCount(
     commandFlags.iterations,
+    inputLabel,
+    writeStderr,
+  );
+  const timeoutOverride = validateTimeoutOverride(
+    commandFlags.timeout,
     inputLabel,
     writeStderr,
   );
@@ -289,16 +297,24 @@ export async function runCommandAction(
         ? await runStatic({
             dynos: renderDynos,
             runOptions,
+            timeoutOverride,
             ctx,
             writeStdout,
             reporter,
             configErrorCount: errors.length,
           })
         : shouldRenderLive(options, ctx)
-          ? await runLive({dynos: renderDynos, runOptions, ctx, writeStdout})
+          ? await runLive({
+              dynos: renderDynos,
+              runOptions,
+              timeoutOverride,
+              ctx,
+              writeStdout,
+            })
           : await runStatic({
               dynos: renderDynos,
               runOptions,
+              timeoutOverride,
               ctx,
               writeStdout,
               reporter,
@@ -491,6 +507,7 @@ async function discoverOrFail(
 type RunPathInput = {
   dynos: readonly RunDynoGroup[];
   runOptions: RunJobOptions;
+  timeoutOverride: number | null | undefined;
   ctx: RenderContext;
   writeStdout: OutputWriter;
   reporter?: ReturnType<typeof validateReporterFormat>;
@@ -511,7 +528,11 @@ async function runStatic(input: RunPathInput): Promise<RunPathResult> {
   const jobs = input.dynos.flatMap((dyno) => dyno.jobs);
   const execution = await runScenarioExecutions(
     input.dynos,
-    (job) => runJob(job, input.runOptions),
+    (job) =>
+      runJob(
+        job,
+        resolveJobRunOptions(input.runOptions, job, input.timeoutOverride),
+      ),
     {},
     input.runOptions.signal,
   );
@@ -584,7 +605,7 @@ async function runLive(input: RunPathInput): Promise<RunPathResult> {
 
   const executeJob = (job: LocalRunnerJob): Promise<LocalRunnerResult> =>
     runJob(job, {
-      ...runOptions,
+      ...resolveJobRunOptions(runOptions, job, input.timeoutOverride),
       onProgress: (event) => {
         const state = stateByJob.get(job);
         const laneIndex = laneIndexByJob.get(job);
@@ -807,6 +828,19 @@ function validateIterationCount(
     writeStderr,
     renderRunConfigErrorMessage,
     () => validateIterations(rawIterations),
+  );
+}
+
+function validateTimeoutOverride(
+  rawTimeout: string | undefined,
+  inputLabel: string,
+  writeStderr: OutputWriter,
+) {
+  return reportConfigError(
+    inputLabel,
+    writeStderr,
+    renderRunConfigErrorMessage,
+    () => validateTimeout(rawTimeout),
   );
 }
 

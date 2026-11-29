@@ -103,6 +103,7 @@ describe('MCP runner lifecycle', () => {
     );
     const result = await runJob(job, options);
     expect(result.status).toBe('harness_failed');
+    expect(result.timedOut).toBe(true);
     expect(result.mcp?.failures).toEqual(['timed_out']);
     expect(result.diagnostics).toContain(
       'MCP preparation failed: MCP run exceeded its 10ms timeout.',

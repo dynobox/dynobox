@@ -167,4 +167,29 @@ describe('runStreamingHarness', () => {
     expect(output.exitCode).not.toBe(0);
     expect(Date.now() - started).toBeLessThan(5000);
   });
+
+  it('marks timed-out processes and skips flushing an incomplete trailing line', async () => {
+    const events: ToolEvent[] = [];
+    const output = await runStreamingHarness({
+      executable: process.execPath,
+      args: [
+        '-e',
+        'process.stdout.write("complete\\npartial"); setInterval(() => {}, 1000);',
+      ],
+      input: {
+        prompt: '',
+        workDir: process.cwd(),
+        env: {},
+        timeoutMs: 1000,
+        onToolEvent: (event) => events.push(event),
+      },
+      parseLine: (line) => ({
+        toolEvents: [{kind: 'unknown', rawName: 'line', input: line}],
+      }),
+    });
+
+    expect(output.timedOut).toBe(true);
+    expect(output.stdout).toContain('partial');
+    expect(events.map((event) => event.input)).toEqual(['complete']);
+  });
 });

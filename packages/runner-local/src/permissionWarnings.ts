@@ -22,7 +22,7 @@ export function permissionWarningsFromToolEvents(
 
 export function permissionWarningsFromHarnessFailure(
   harnessOutput: HarnessRunOutput,
-  harnessResult: HarnessResult,
+  harnessResult: Pick<HarnessResult, 'transcript'>,
 ): LocalRunnerWarning[] {
   const text = [harnessOutput.stderr, harnessResult.transcript]
     .map((entry) => entry.trim())

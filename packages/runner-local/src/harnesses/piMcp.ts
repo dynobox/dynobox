@@ -9,7 +9,7 @@ import {
 } from '../mcpMocks/errors.js';
 import {mcpProcessOutput, probeMcpVersion} from '../mcpMocks/process.js';
 import {mcpProxyEnv} from '../mcpMocks/proxyEnv.js';
-import {startOwnedProcess} from '../processGroup.js';
+import {didProcessTimeOut, startOwnedProcess} from '../processGroup.js';
 import {isRecord} from './parsing.js';
 import {
   buildPiArgs,
@@ -199,15 +199,16 @@ export async function runPiWithMcp(options: {
       else buffered.push(chunk);
     });
     const result = await child;
+    const timedOut = didProcessTimeOut(result, child);
     readiness.flush();
-    stream.flush();
+    if (!timedOut) stream.flush();
     output = {
       ...mcpProcessOutput(result, Date.now() - started),
       metadata: {piMcpTools: mcpTools},
     };
     if (callbackFailure !== undefined) throw callbackFailure;
     remaining();
-    if (result.timedOut)
+    if (timedOut)
       throw new McpHarnessError('timed_out', 'MCP run exceeded its timeout.');
     const configError = result.stderr
       .split('\n')

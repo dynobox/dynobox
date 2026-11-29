@@ -12,7 +12,7 @@ import {
 } from '../mcpMocks/errors.js';
 import {mcpProcessOutput, probeMcpVersion} from '../mcpMocks/process.js';
 import {mcpProxyEnv} from '../mcpMocks/proxyEnv.js';
-import {startOwnedProcess} from '../processGroup.js';
+import {didProcessTimeOut, startOwnedProcess} from '../processGroup.js';
 import {parseOpenCodeJson} from './opencode.js';
 import {asRecord, createToolEvent, isRecord} from './parsing.js';
 import type {
@@ -311,7 +311,7 @@ export async function runOpenCodeWithMcp(options: {
         server.stdout?.off('data', listening);
         try {
           remaining();
-          if (result.timedOut)
+          if (didProcessTimeOut(result, server))
             throw new McpHarnessError(
               'timed_out',
               'MCP run exceeded its timeout.',
@@ -530,7 +530,7 @@ export async function runOpenCodeWithMcp(options: {
     const completed = await cli;
     output = mcpProcessOutput(completed, Date.now() - started);
     remaining();
-    if (completed.timedOut)
+    if (didProcessTimeOut(completed, cli))
       throw new McpHarnessError('timed_out', 'MCP run exceeded its timeout.');
     const records = jsonRecords(completed.stdout);
     if (completed.failed || records.some((record) => record.type === 'error'))
@@ -592,7 +592,10 @@ export async function runOpenCodeWithMcp(options: {
     if (!(error instanceof McpHarnessError)) {
       try {
         remaining();
-        if (serverResult.timedOut || cliResult?.timedOut)
+        if (
+          didProcessTimeOut(serverResult, server) ||
+          (cliResult !== undefined && didProcessTimeOut(cliResult, cli))
+        )
           throw new McpHarnessError(
             'timed_out',
             'MCP run exceeded its timeout.',

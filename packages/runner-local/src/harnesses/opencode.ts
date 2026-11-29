@@ -3,6 +3,7 @@ import {realpathSync} from 'node:fs';
 import type {PermissionMode} from '@dynobox/sdk';
 import {execa} from 'execa';
 
+import {harnessTimeoutDiagnostic, HarnessTimeoutError} from '../diagnostics.js';
 import {prepareMcpHarness} from '../mcpMocks/resolveExecutable.js';
 import {
   createToolEvent,
@@ -89,8 +90,8 @@ export class OpenCodeHarness implements Harness {
     );
     const preflightMs = Date.now() - startedAt;
     if (input.timeoutMs !== undefined && preflightMs >= input.timeoutMs) {
-      throw new Error(
-        `OpenCode invocation timed out after ${input.timeoutMs} milliseconds`,
+      throw new HarnessTimeoutError(
+        harnessTimeoutDiagnostic(this.id, input.timeoutMs),
       );
     }
     const runInput =

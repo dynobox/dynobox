@@ -27,6 +27,33 @@ export function harnessExitDiagnostic(
     : `Harness exited with code ${harnessResult.exitCode}: ${detail}`;
 }
 
+/** A harness invocation exceeded the job timeout. */
+export class HarnessTimeoutError extends Error {
+  override readonly name = 'HarnessTimeoutError';
+}
+
+export function formatTimeoutDuration(timeoutMs: number): string {
+  if (timeoutMs < 1000 || timeoutMs % 1000 !== 0) return `${timeoutMs}ms`;
+  const totalSeconds = timeoutMs / 1000;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0) parts.push(`${minutes}m`);
+  if (seconds > 0 || parts.length === 0) parts.push(`${seconds}s`);
+  return parts.join('');
+}
+
+export function harnessTimeoutDiagnostic(
+  harnessId: string,
+  timeoutMs?: number,
+): string {
+  return timeoutMs === undefined
+    ? `Harness "${harnessId}" timed out.`
+    : `Harness "${harnessId}" timed out after ${formatTimeoutDuration(timeoutMs)}.`;
+}
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
