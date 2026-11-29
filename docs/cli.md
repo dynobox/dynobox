@@ -206,6 +206,9 @@ validated config and a final summary record.
                            repeat or comma-separate for multiple patterns.
 --iterations <count>       Run each selected scenario/harness pair this many
                            times. Defaults to 1.
+--timeout <duration>       Per-job timeout (for example `90s`, `5m`, `1m30s`,
+                           `500ms`, or `none` / `0` to disable). Defaults to 3m
+                           for the first turn plus 2m per additional turn.
 --quiet                    Print compact CI-friendly output.
 --verbose                  Expand every job with phase and assertion details.
 --debug                    Include verbose details plus work dirs, artifact
@@ -236,6 +239,8 @@ dynobox run --harness codex --permission-mode dangerous
 dynobox run --scenario "release*"
 dynobox run --scenario "lint*,deploy package"
 dynobox run --harness claude-code,codex --iterations 5
+dynobox run --timeout 5m
+dynobox run --timeout none
 dynobox run --reporter json
 ```
 
@@ -429,8 +434,8 @@ The CLI supports these real harnesses:
   fresh Antigravity project and explicitly adds the scenario work directory so
   AGY does not reuse its persistent default project workspace. Print mode
   always sets `--print-timeout`: the Dynobox job timeout when one is set, or
-  `30m` otherwise, so AGY's default five-minute cap does not cut off long
-  evals. Default mode preserves the permission policy in Antigravity settings;
+  `30m` when `--timeout none` is used, so AGY's default five-minute cap does
+  not cut off long evals. Default mode preserves the permission policy in Antigravity settings;
   tools that still require approval are soft-denied rather than prompting.
 
 Make sure the selected harness executable is installed, authenticated, and

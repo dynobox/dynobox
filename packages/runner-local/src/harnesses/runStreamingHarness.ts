@@ -66,7 +66,9 @@ export async function runStreamingHarness(
 
   try {
     const result = await subprocess;
-    streamParser.flush();
+    const timedOut = result.timedOut === true || subprocess.timedOut();
+    // A timed-out process can leave a truncated JSON line; skip flushing it.
+    if (!timedOut) streamParser.flush();
     const stdout = result.stdout ?? '';
     const stderr = result.stderr ?? '';
 
@@ -75,6 +77,7 @@ export async function runStreamingHarness(
       stdout: stdout.length === 0 ? stdoutChunks.join('') : stdout,
       stderr: stderr.length === 0 ? stderrChunks.join('') : stderr,
       durationMs: result.durationMs,
+      ...(timedOut ? {timedOut: true} : {}),
     };
   } finally {
     subprocess.stop();

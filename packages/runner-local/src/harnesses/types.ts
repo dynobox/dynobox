@@ -41,6 +41,8 @@ export type HarnessRunOutput = {
   stdout: string;
   stderr: string;
   durationMs: number;
+  /** Whether the harness process exceeded its invocation timeout. */
+  timedOut?: boolean;
   /** Harness-specific invocation metadata used during result extraction. */
   metadata?: Record<string, unknown>;
 };

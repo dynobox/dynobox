@@ -154,6 +154,8 @@ export type LocalRunnerResult = {
   iteration: number;
   status: LocalRunnerStatus;
   passed: boolean;
+  /** Whether the job failed because its timeout elapsed. */
+  timedOut?: boolean;
   workDir: string;
   setupResult: SetupResult;
   harnessOutput?: HarnessRunOutput;

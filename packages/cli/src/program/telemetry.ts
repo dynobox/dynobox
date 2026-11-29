@@ -290,7 +290,6 @@ export function buildRunTelemetryEvents(
       assertionFailed: 0,
       harnessFailed: 0,
       setupFailed: 0,
-      // The CLI sets no job timeout yet, so no job can time out.
       timedOut: 0,
       wallMs: 0,
       // Harness-reported durations are not parsed yet.
@@ -306,6 +305,7 @@ export function buildRunTelemetryEvents(
     if (result.status === 'assertion_failed') event.assertionFailed += 1;
     if (result.status === 'harness_failed') event.harnessFailed += 1;
     if (result.status === 'setup_failed') event.setupFailed += 1;
+    if (result.timedOut === true) event.timedOut += 1;
     event.wallMs += Math.round(result.timing.totalMs);
     event.unknownToolEvents +=
       result.harnessResult?.toolEvents.filter(

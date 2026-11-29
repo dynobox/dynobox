@@ -20,7 +20,12 @@ export type ConversationTurn = {
 
 /** A multi-turn job could not continue: no user reply or no session. */
 export class ConversationError extends Error {
-  override readonly name = 'ConversationError';
+  override readonly name: string = 'ConversationError';
+}
+
+/** A simulated user harness exceeded the remaining job timeout. */
+export class ConversationTimeoutError extends ConversationError {
+  override readonly name = 'ConversationTimeoutError';
 }
 
 /** The persona's reply that ends the conversation. */
@@ -69,9 +74,15 @@ export async function nextUserMessage(
         : {timeoutMs: options.timeoutMs}),
       ...(options.signal === undefined ? {} : {signal: options.signal}),
     });
+    if (output.timedOut === true) {
+      throw new ConversationTimeoutError(
+        `Simulated user (${harness.id}) timed out.`,
+      );
+    }
     result = harness.extractResult(output);
   } catch (error) {
     options.signal?.throwIfAborted();
+    if (error instanceof ConversationError) throw error;
     throw new ConversationError(
       `Simulated user (${harness.id}) failed: ${errorMessage(error)}`,
       {cause: error},

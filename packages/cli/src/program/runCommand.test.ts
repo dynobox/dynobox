@@ -1692,4 +1692,65 @@ describe('dynobox run — failures and diagnostics', () => {
     expect(result.stdout).toContain('✗ 1 job error');
     expect(result.stderr).toBe('');
   });
+
+  it('applies the turn-scaled default timeout and respects --timeout overrides', async () => {
+    const defaultHarness = new CapturingHarness('claude-code');
+    const defaultRun = await executeCli(
+      ['run', fixtures.validConfigPath, '--quiet'],
+      {harnesses: [defaultHarness]},
+    );
+    expect(defaultRun.exitCode).toBe(0);
+    expect(defaultHarness.inputs[0]?.timeoutMs).toBe(180_000);
+
+    const overrideHarness = new CapturingHarness('claude-code');
+    const overrideRun = await executeCli(
+      ['run', fixtures.validConfigPath, '--timeout', '45s', '--quiet'],
+      {harnesses: [overrideHarness]},
+    );
+    expect(overrideRun.exitCode).toBe(0);
+    expect(overrideHarness.inputs[0]?.timeoutMs).toBe(45_000);
+
+    const disabledHarness = new CapturingHarness('claude-code');
+    const disabledRun = await executeCli(
+      ['run', fixtures.validConfigPath, '--timeout', 'none', '--quiet'],
+      {harnesses: [disabledHarness]},
+    );
+    expect(disabledRun.exitCode).toBe(0);
+    expect(disabledHarness.inputs[0]?.timeoutMs).toBeUndefined();
+  });
+
+  it('surfaces timeout diagnostics when a harness exceeds its job timeout', async () => {
+    const timedOutHarness: Harness = {
+      id: 'claude-code',
+      async run() {
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: '',
+          durationMs: 45_000,
+          timedOut: true,
+        };
+      },
+      extractResult(raw) {
+        return {
+          exitCode: raw.exitCode,
+          durationMs: raw.durationMs,
+          transcript: raw.stdout,
+          finalMessage: undefined,
+          toolEvents: [],
+        };
+      },
+    };
+
+    const result = await executeCli(
+      ['run', fixtures.validConfigPath, '--timeout', '45s'],
+      {harnesses: [timedOutHarness]},
+    );
+
+    expect(result.exitCode).toBe(runFailureExitCode);
+    expect(result.stdout).toContain('✗ harness failed');
+    expect(result.stdout).toContain(
+      'Harness "claude-code" timed out after 45s.',
+    );
+  });
 });

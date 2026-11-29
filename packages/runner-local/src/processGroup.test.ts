@@ -67,6 +67,9 @@ it.skipIf(process.platform === 'win32').each(['timeout', 'stop', 'exit'])(
       if (mode === 'exit') child.kill();
       const result = await child;
       expect(result.failed).toBe(true);
+      expect(result.timedOut === true || child.timedOut()).toBe(
+        mode === 'timeout',
+      );
       await vi.waitFor(() =>
         expect(() => process.kill(childPid!, 0)).toThrow(),
       );

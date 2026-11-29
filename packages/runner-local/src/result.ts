@@ -54,6 +54,7 @@ export function buildResult(
     iteration: job.iteration,
     status: result.status,
     passed: result.status === 'passed',
+    ...(result.timedOut === true ? {timedOut: true} : {}),
     workDir: result.workDir,
     setupResult: result.setupResult,
     ...(result.harnessOutput === undefined

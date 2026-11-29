@@ -2718,3 +2718,90 @@ describe('runJob MCP conversations', () => {
     expect(result.harnessResult?.toolEvents).toHaveLength(2);
   });
 });
+
+describe('job timeout handling', () => {
+  it('marks timed-out streaming harness output and preserves raw output on parse failure', async () => {
+    const harness: Harness = {
+      id: 'claude-code',
+      async run() {
+        return {
+          exitCode: 1,
+          stdout: '{"truncated":',
+          stderr: '',
+          durationMs: 50,
+          timedOut: true,
+        };
+      },
+      extractResult() {
+        throw new SyntaxError('Unexpected end of JSON input');
+      },
+    };
+
+    const result = await runJob(createJob(), {
+      scratchRoot: createScratchRoot(),
+      harnesses: [harness],
+      timeoutMs: 50,
+    });
+
+    expect(result.status).toBe('harness_failed');
+    expect(result.timedOut).toBe(true);
+    expect(result.harnessOutput?.stdout).toBe('{"truncated":');
+    expect(result.diagnostics).toEqual([
+      'Harness "claude-code" timed out after 50ms.',
+    ]);
+  });
+
+  it('marks timed-out simulated user turns in multi-turn scenarios', async () => {
+    const agent: Harness = {
+      id: 'claude-code',
+      async run() {
+        return {
+          exitCode: 0,
+          stdout: 'Need more info.',
+          stderr: '',
+          durationMs: 5,
+        };
+      },
+      extractResult(raw) {
+        return {
+          exitCode: raw.exitCode,
+          durationMs: raw.durationMs,
+          transcript: raw.stdout,
+          finalMessage: raw.stdout,
+          toolEvents: [],
+          sessionId: 'ses-1',
+        };
+      },
+    };
+    const persona: Harness = {
+      id: 'codex',
+      async run() {
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: '',
+          durationMs: 50,
+          timedOut: true,
+        };
+      },
+      extractResult() {
+        throw new Error('should not extract timed-out persona output');
+      },
+    };
+
+    const result = await runJob(
+      createJob({
+        user: {persona: 'A terse engineer.', harness: 'codex', maxTurns: 3},
+      }),
+      {
+        scratchRoot: createScratchRoot(),
+        harnesses: [agent, persona],
+        timeoutMs: 200,
+      },
+    );
+
+    expect(result.status).toBe('harness_failed');
+    expect(result.timedOut).toBe(true);
+    expect(result.diagnostics).toEqual(['Simulated user (codex) timed out.']);
+  });
+});

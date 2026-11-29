@@ -555,6 +555,50 @@ describe('buildRunTelemetryEvents', () => {
     });
     expect(run).toMatchObject({type: 'run', features: ['http_mocks']});
   });
+
+  it('counts timed-out jobs in harness_run telemetry', async () => {
+    const {batches, start} = recordingSession();
+    const timedOutHarness = {
+      id: 'claude-code' as const,
+      async run() {
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: '',
+          durationMs: 20,
+          timedOut: true,
+        };
+      },
+      extractResult(raw: {
+        exitCode: number;
+        stdout: string;
+        durationMs: number;
+      }) {
+        return {
+          exitCode: raw.exitCode,
+          durationMs: raw.durationMs,
+          transcript: raw.stdout,
+          finalMessage: undefined,
+          toolEvents: [],
+        };
+      },
+    };
+
+    const result = await executeCli(
+      ['run', fixtures.validConfigPath, '--timeout', '100ms'],
+      {harnesses: [timedOutHarness], telemetry: start},
+    );
+
+    expect(result.exitCode).toBe(runFailureExitCode);
+    const harnessRun = batches[0]!.events.find(
+      (event) => event.type === 'harness_run',
+    );
+    expect(harnessRun).toMatchObject({
+      type: 'harness_run',
+      harnessFailed: 1,
+      timedOut: 1,
+    });
+  });
 });
 
 describe('runCli telemetry', () => {

@@ -24,7 +24,7 @@ export function startOwnedProcess(
   executable: string,
   args: readonly string[],
   options: OwnedProcessOptions,
-): ResultPromise<OwnedLaunchOptions> & {stop(): void} {
+): ResultPromise<OwnedLaunchOptions> & {stop(): void; timedOut(): boolean} {
   const child = execa<OwnedLaunchOptions>(executable, args, {
     ...options,
     detached: process.platform !== 'win32',
@@ -33,12 +33,20 @@ export function startOwnedProcess(
   const cleanupOwner = stopProcessGroupOnExit(child);
   const abort = new AbortController();
   const cleanupGroup = cancelProcessGroupOnAbort(child, abort.signal);
+  let didTimeOut = false;
   const stop = () => {
     if (abort.signal.aborted) return;
     abort.abort();
     child.kill();
   };
-  const timer = options.timeout ? setTimeout(stop, options.timeout) : undefined;
+  const onTimeout = () => {
+    if (abort.signal.aborted) return;
+    didTimeOut = true;
+    stop();
+  };
+  const timer = options.timeout
+    ? setTimeout(onTimeout, options.timeout)
+    : undefined;
   options.cancelSignal?.addEventListener('abort', stop, {once: true});
   if (options.cancelSignal?.aborted) stop();
   // Descendants can hold stdout/stderr open after the parent exits. Waiting
@@ -54,8 +62,12 @@ export function startOwnedProcess(
   };
   void child.then(cleanup, cleanup);
   // Execa's optional error fields conflict with exactOptionalPropertyTypes.
-  return Object.assign(child, {stop}) as ResultPromise<OwnedLaunchOptions> & {
+  return Object.assign(child, {
+    stop,
+    timedOut: () => didTimeOut,
+  }) as ResultPromise<OwnedLaunchOptions> & {
     stop(): void;
+    timedOut(): boolean;
   };
 }
 

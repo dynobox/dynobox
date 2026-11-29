@@ -1,6 +1,10 @@
 import {describe, expect, it} from 'vitest';
 
-import {harnessExitDiagnostic} from './diagnostics.js';
+import {
+  formatTimeoutDuration,
+  harnessExitDiagnostic,
+  harnessTimeoutDiagnostic,
+} from './diagnostics.js';
 
 describe('harnessExitDiagnostic', () => {
   it('uses a structured harness error when stderr is empty', () => {
@@ -48,5 +52,27 @@ describe('harnessExitDiagnostic', () => {
         {exitCode: 1, stdout: '', stderr: 'Process error', durationMs: 10},
       ),
     ).toBe('Harness exited with code 1: Process error');
+  });
+});
+
+describe('harnessTimeoutDiagnostic', () => {
+  it.each([
+    [500, '500ms'],
+    [1500, '1500ms'],
+    [45_000, '45s'],
+    [90_000, '1m30s'],
+    [180_000, '3m'],
+    [3_600_000, '1h'],
+  ])('formats %d ms as %s', (ms, expected) => {
+    expect(formatTimeoutDuration(ms)).toBe(expected);
+  });
+
+  it('includes the formatted timeout duration when provided', () => {
+    expect(harnessTimeoutDiagnostic('cursor', 300_000)).toBe(
+      'Harness "cursor" timed out after 5m.',
+    );
+    expect(harnessTimeoutDiagnostic('cursor')).toBe(
+      'Harness "cursor" timed out.',
+    );
   });
 });

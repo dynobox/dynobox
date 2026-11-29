@@ -5,9 +5,14 @@ import {executeCli} from './execute.js';
 import {configErrorExitCode} from './exitCodes.js';
 import {
   buildRunJobOptions,
+  DEFAULT_EXTRA_TURN_TIMEOUT_MS,
+  DEFAULT_FIRST_TURN_TIMEOUT_MS,
+  defaultJobTimeoutMs,
+  resolveJobRunOptions,
   validateIterations,
   validateModelOverrides,
   validateScenarioFilters,
+  validateTimeout,
 } from './options.js';
 
 const fixtures = createFixtureSet('options');
@@ -128,5 +133,66 @@ describe('--harness override validation', () => {
     expect(() => validateIterations('1.5')).toThrow(
       'Expected a positive integer',
     );
+  });
+
+  it('parses --timeout durations and disable values', () => {
+    expect(validateTimeout(undefined)).toBeUndefined();
+    expect(validateTimeout('500ms')).toBe(500);
+    expect(validateTimeout('90s')).toBe(90_000);
+    expect(validateTimeout('5m')).toBe(300_000);
+    expect(validateTimeout('1m30s')).toBe(90_000);
+    expect(validateTimeout('1h30m')).toBe(5_400_000);
+    expect(validateTimeout('NONE')).toBeNull();
+    expect(validateTimeout('0')).toBeNull();
+    expect(() => validateTimeout('')).toThrow('Invalid timeout');
+    expect(() => validateTimeout('30')).toThrow('Invalid timeout');
+    expect(() => validateTimeout('0s')).toThrow('Invalid timeout');
+    expect(() => validateTimeout('-5s')).toThrow('Invalid timeout');
+    expect(() => validateTimeout('1000h')).toThrow('at most');
+  });
+
+  it('scales default job timeout by turn count', () => {
+    expect(defaultJobTimeoutMs({})).toBe(DEFAULT_FIRST_TURN_TIMEOUT_MS);
+    expect(defaultJobTimeoutMs({user: {replies: ['yes']}})).toBe(
+      DEFAULT_FIRST_TURN_TIMEOUT_MS + DEFAULT_EXTRA_TURN_TIMEOUT_MS,
+    );
+    expect(
+      defaultJobTimeoutMs({
+        user: {persona: 'concise', harness: 'claude-code', maxTurns: 5},
+      }),
+    ).toBe(DEFAULT_FIRST_TURN_TIMEOUT_MS + 4 * DEFAULT_EXTRA_TURN_TIMEOUT_MS);
+  });
+
+  it('resolves effective job timeout precedence', () => {
+    const singleTurn = {scenario: {}};
+    const twoTurn = {scenario: {user: {replies: ['yes']}}};
+    expect(resolveJobRunOptions({}, singleTurn, undefined).timeoutMs).toBe(
+      DEFAULT_FIRST_TURN_TIMEOUT_MS,
+    );
+    expect(resolveJobRunOptions({}, twoTurn, undefined).timeoutMs).toBe(
+      DEFAULT_FIRST_TURN_TIMEOUT_MS + DEFAULT_EXTRA_TURN_TIMEOUT_MS,
+    );
+    expect(
+      resolveJobRunOptions({timeoutMs: 12_000}, singleTurn, undefined)
+        .timeoutMs,
+    ).toBe(12_000);
+    expect(
+      resolveJobRunOptions({timeoutMs: 12_000}, singleTurn, 45_000).timeoutMs,
+    ).toBe(45_000);
+    expect(
+      resolveJobRunOptions({timeoutMs: 12_000}, singleTurn, null).timeoutMs,
+    ).toBeUndefined();
+  });
+
+  it('rejects an invalid --timeout flag with the config-error exit code', async () => {
+    const result = await executeCli([
+      'run',
+      fixtures.validConfigPath,
+      '--timeout',
+      '30',
+    ]);
+
+    expect(result.exitCode).toBe(configErrorExitCode);
+    expect(result.stderr).toContain('Invalid timeout "30"');
   });
 });

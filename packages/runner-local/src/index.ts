@@ -15,6 +15,7 @@ import {type CliMockController, startCliMockController} from './cliMocks.js';
 import {
   canReply,
   ConversationError,
+  ConversationTimeoutError,
   type ConversationTurn,
   mergeTurnOutputs,
   mergeTurnResults,
@@ -23,6 +24,8 @@ import {
 import {
   errorMessage,
   harnessExitDiagnostic,
+  harnessTimeoutDiagnostic,
+  HarnessTimeoutError,
   setupFailureDiagnostic,
 } from './diagnostics.js';
 import type {
@@ -300,6 +303,7 @@ export async function runJob(
       });
       return buildResult(job, {
         status: 'harness_failed',
+        ...(failure.category === 'timed_out' ? {timedOut: true} : {}),
         workDir,
         setupResult,
         artifacts,
@@ -477,6 +481,7 @@ export async function runJob(
     if (mcpFailures.size > 0) {
       result.status = 'harness_failed';
       result.passed = false;
+      if (mcpFailures.has('timed_out')) result.timedOut = true;
       result.diagnostics.push(
         ...new Set(mcpDiagnostics),
         ...[...mcpFailures].map((failure) => `MCP ${failure}.`),
@@ -525,6 +530,7 @@ export async function runJob(
     // A scenario `user` makes this a conversation: each reply resumes the
     // agent's session as one more turn, until the user is done.
     let harnessOutput: HarnessRunOutput;
+    let harnessTimedOut = false;
     const harnessStartedAt = Date.now();
     let liveToolCount = 0;
     const turnOutputs: HarnessRunOutput[] = [];
@@ -536,8 +542,8 @@ export async function runJob(
       if (usesMcp) return remainingMcpTime();
       const remaining = options.timeoutMs - (Date.now() - harnessStartedAt);
       if (remaining <= 0)
-        throw new Error(
-          `Harness timed out after ${options.timeoutMs} milliseconds`,
+        throw new HarnessTimeoutError(
+          harnessTimeoutDiagnostic(harness.id, options.timeoutMs),
         );
       return remaining;
     };
@@ -629,6 +635,19 @@ export async function runJob(
         turnOutputs.push(turn.output);
         // execa resolves when cancelled; stop before extraction or a persona run.
         options.signal?.throwIfAborted();
+        if (turn.output.timedOut === true) {
+          harnessTimedOut = true;
+          try {
+            let partialResult = harness.extractResult(turn.output);
+            if (turn.toolEvents !== undefined)
+              partialResult = {...partialResult, toolEvents: turn.toolEvents};
+            turnResults.push(partialResult);
+          } catch {
+            // A timed-out process can leave truncated output; keep raw logs and
+            // report the timeout rather than a parse failure.
+          }
+          break;
+        }
         let turnResult: HarnessResult;
         try {
           turnResult = harness.extractResult(turn.output);
@@ -707,14 +726,20 @@ export async function runJob(
         success: false,
         toolCount: liveToolCount,
       });
+      const timedOut =
+        error instanceof HarnessTimeoutError ||
+        error instanceof ConversationTimeoutError ||
+        (error instanceof McpHarnessError && error.category === 'timed_out');
       return buildResult(job, {
         status: 'harness_failed',
+        ...(timedOut ? {timedOut: true} : {}),
         workDir,
         setupResult,
         artifacts,
         harnessVersion: await harnessVersion,
         diagnostics: [
-          error instanceof ConversationError
+          error instanceof ConversationError ||
+          error instanceof HarnessTimeoutError
             ? error.message
             : mcpMessage !== undefined
               ? `MCP harness execution failed: ${mcpMessage}`
@@ -757,6 +782,40 @@ export async function runJob(
     // Lifecycle failures (exhaustion, pending calls, handler errors) fail the
     // harness even when the process exited 0.
     const harnessCliMockFailures = cliMockController?.failures() ?? [];
+    if (harnessTimedOut) {
+      const partialResult =
+        turnResults.length === 0 ? undefined : mergeTurnResults(turnResults);
+      emitProgress(options, {
+        type: 'harness.completed',
+        job,
+        harnessId: harness.id,
+        success: false,
+        toolCount: liveToolCount,
+        exitCode: harnessOutput.exitCode,
+        durationMs: harnessOutput.durationMs,
+      });
+      return buildResult(job, {
+        status: 'harness_failed',
+        timedOut: true,
+        workDir,
+        setupResult,
+        artifacts,
+        harnessVersion: await harnessVersion,
+        harnessOutput,
+        ...(partialResult === undefined ? {} : {harnessResult: partialResult}),
+        httpEvents,
+        cliMockCalls: cliMockController?.calls() ?? [],
+        diagnostics: [
+          harnessTimeoutDiagnostic(harness.id, options.timeoutMs),
+          ...harnessCliMockFailures.map((failure) => failure.message),
+          ...httpMockFailures,
+        ],
+        timing: buildTiming({
+          setupMs,
+          harnessMs: harnessOutput.durationMs,
+        }),
+      });
+    }
     if (
       harnessCliMockFailures.length > 0 ||
       httpMockFailures.length > 0 ||
