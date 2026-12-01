@@ -778,14 +778,23 @@ export type DynoRunRef = {
   passedJobCount: number;
 };
 
+export type RunUploadJobRef = {
+  /** Server-assigned UUID for the stored `run_jobs` row. */
+  id: string;
+  /** Authored dyno path from the uploaded run payload. */
+  dynoPath: string;
+  /** Local `jobId` submitted in the run upload payload. */
+  jobId: string;
+};
+
 export type RunUploadResponse = {
   id: string;
   url: string;
   /**
-   * Server-assigned job IDs in flattened `dynos -> jobs` submission order.
-   * Used by the CLI to attach per-job artifacts after creating the run.
+   * Server-assigned IDs mapped back to each uploaded job. Used by the CLI to
+   * attach per-job artifacts after creating the run.
    */
-  jobIds?: string[];
+  jobs?: RunUploadJobRef[];
 };
 
 export type RunJobArtifactUploadResponse = {
