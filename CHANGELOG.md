@@ -10,6 +10,23 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ---
 
+## @dynobox/run-schema@0.10.0 — 2026-12-01
+
+### `@dynobox/run-schema`
+
+- Add job artifact schemas, limits, and types for raw harness transcript
+  uploads: `RUN_JOB_ARTIFACT_KINDS` (`['raw_transcript']`),
+  `runJobArtifactKindSchema`, `RunJobArtifactKind`, `RUN_ARTIFACT_LIMITS`
+  (10 MiB compressed cap, 7-day default retention, 128-char content type),
+  `runJobArtifactSchema`, `RunJobArtifact`, and
+  `RunJobArtifactUploadResponse`.
+- Add optional `artifacts?: RunJobArtifact[]` to `RunJobDetail`.
+- Add `RunUploadJobRef` (`{ id, dynoPath, jobId }`) and optional
+  `jobs?: RunUploadJobRef[]` to `RunUploadResponse` so the CLI can attach
+  per-job artifacts without relying on positional order.
+
+---
+
 ## dynobox@0.21.0 — 2026-11-29
 
 ### `dynobox` (CLI)
