@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
 
 import {
+  RUN_ARTIFACT_LIMITS,
+  RUN_JOB_ARTIFACT_KINDS,
   RUN_UPLOAD_LIMITS,
   RUN_UPLOAD_SCHEMA_VERSION,
   RUN_UPLOAD_V2_SCHEMA_VERSION,
@@ -9,6 +11,9 @@ import {
   RUN_UPLOAD_V5_SCHEMA_VERSION,
   RUN_UPLOAD_V6_SCHEMA_VERSION,
   RUN_UPLOAD_V7_SCHEMA_VERSION,
+  type RunJobArtifact,
+  runJobArtifactKindSchema,
+  runJobArtifactSchema,
   RunUpload,
   type RunUploadCreateInputV2,
   type RunUploadCreateInputV3,
@@ -815,5 +820,49 @@ describe('RunUploadV8', () => {
   it('parses all supported upload versions', () => {
     expect(RunUpload.parse(validV7Payload()).schemaVersion).toBe(7);
     expect(RunUpload.parse(validV8Payload()).schemaVersion).toBe(8);
+  });
+});
+
+function validJobArtifact(): RunJobArtifact {
+  return {
+    kind: 'raw_transcript',
+    contentType: 'application/x-ndjson',
+    byteSize: 40_960,
+    compressedByteSize: 8_192,
+    expiresAt: '2026-12-08T10:00:00.000Z',
+  };
+}
+
+describe('runJobArtifactSchema', () => {
+  it('accepts supported job artifact kinds and metadata', () => {
+    expect(RUN_JOB_ARTIFACT_KINDS).toEqual(['raw_transcript']);
+    expect(runJobArtifactKindSchema.parse('raw_transcript')).toBe(
+      'raw_transcript',
+    );
+    expect(RUN_ARTIFACT_LIMITS.maxCompressedBytes).toBe(10 * 1024 * 1024);
+    expect(RUN_ARTIFACT_LIMITS.retentionDays).toBe(7);
+
+    expect(runJobArtifactSchema.parse(validJobArtifact())).toEqual(
+      validJobArtifact(),
+    );
+  });
+
+  it.each([
+    ['an unknown kind', {kind: 'unknown_artifact'}],
+    ['an empty contentType', {contentType: ''}],
+    [
+      'an oversized contentType',
+      {contentType: 'a'.repeat(RUN_ARTIFACT_LIMITS.contentTypeLength + 1)},
+    ],
+    ['a negative byteSize', {byteSize: -1}],
+    ['a non-integer byteSize', {byteSize: 12.5}],
+    ['a negative compressedByteSize', {compressedByteSize: -1}],
+    ['a non-ISO expiresAt', {expiresAt: '2026-12-08'}],
+    ['an unknown field', {r2Key: 'runs/1/jobs/1/raw_transcript.jsonl.gz'}],
+  ])('rejects %s', (_label, change) => {
+    expect(
+      runJobArtifactSchema.safeParse({...validJobArtifact(), ...change})
+        .success,
+    ).toBe(false);
   });
 });
