@@ -15,6 +15,16 @@ export const RUN_UPLOAD_JOB_STATUS = [
   'harness_failed',
   'assertion_failed',
 ] as const;
+export const RUN_JOB_ARTIFACT_KINDS = ['raw_transcript'] as const;
+
+export const RUN_ARTIFACT_LIMITS = {
+  /** Maximum gzip-compressed bytes accepted per job artifact upload. */
+  maxCompressedBytes: 10 * 1024 * 1024,
+  /** Default retention period for uploaded job artifacts, in days. */
+  retentionDays: 7,
+  /** Maximum length of an artifact MIME content type string. */
+  contentTypeLength: 128,
+} as const;
 
 export const RUN_UPLOAD_LIMITS = {
   cliVersionLength: 64,
@@ -497,8 +507,25 @@ export const RunSharingUpdate = z
   })
   .strict();
 
+export const runJobArtifactKindSchema = z.enum(RUN_JOB_ARTIFACT_KINDS);
+
+export const runJobArtifactSchema = z
+  .object({
+    kind: runJobArtifactKindSchema,
+    contentType: z.string().min(1).max(RUN_ARTIFACT_LIMITS.contentTypeLength),
+    /** Uncompressed byte size of the artifact payload. */
+    byteSize: countSchema,
+    /** Gzip-compressed byte size stored in object storage. */
+    compressedByteSize: countSchema,
+    /** ISO-8601 UTC timestamp when the artifact expires. */
+    expiresAt: z.iso.datetime(),
+  })
+  .strict();
+
 export type RunUploadStatus = (typeof RUN_UPLOAD_STATUS)[number];
 export type RunUploadJobStatus = (typeof RUN_UPLOAD_JOB_STATUS)[number];
+export type RunJobArtifactKind = (typeof RUN_JOB_ARTIFACT_KINDS)[number];
+export type RunJobArtifact = z.infer<typeof runJobArtifactSchema>;
 export type RunUploadTotalsV2 = z.infer<typeof runUploadTotalsV2Schema>;
 export type RunUploadAssertionDefinitionV2 = z.infer<
   typeof runUploadAssertionDefinitionV2Schema
@@ -634,6 +661,11 @@ export type RunJobDetail = {
    */
   http: RunUploadJobHttpV8 | null;
   assertions: RunAssertionDetail[];
+  /**
+   * Uploaded job artifacts visible to the run owner (for example, raw harness
+   * transcripts). Omitted or empty for non-owners and older API responses.
+   */
+  artifacts?: RunJobArtifact[];
 };
 
 export type RunDetail = RunSummary & {
@@ -749,6 +781,15 @@ export type DynoRunRef = {
 export type RunUploadResponse = {
   id: string;
   url: string;
+  /**
+   * Server-assigned job IDs in flattened `dynos -> jobs` submission order.
+   * Used by the CLI to attach per-job artifacts after creating the run.
+   */
+  jobIds?: string[];
+};
+
+export type RunJobArtifactUploadResponse = {
+  artifact: RunJobArtifact;
 };
 
 export type RunListResponse = {
