@@ -66,8 +66,9 @@ import {resolveApiUrl} from './identityApi.js';
 const execFileAsync = promisify(execFile);
 const gzipAsync = promisify(gzip);
 const RUN_UPLOAD_TIMEOUT_MS = 10_000;
-const ARTIFACT_UPLOAD_TIMEOUT_MS = 30_000;
+const ARTIFACT_UPLOAD_TIMEOUT_MS = 60_000;
 const TRANSCRIPT_UPLOAD_CONCURRENCY = 4;
+const MAX_UNCOMPRESSED_TRANSCRIPT_BYTES = 50 * 1024 * 1024;
 
 /**
  * One compiled dyno file's slice of the run. `jobs` must appear in the same
@@ -125,6 +126,7 @@ export async function uploadRun(input: UploadRunInput): Promise<void> {
     return;
   }
 
+  let body: unknown;
   try {
     const response = await fetch(
       customUploadUrl ?? `${resolveApiUrl(input.env)}/runs`,
@@ -147,22 +149,23 @@ export async function uploadRun(input: UploadRunInput): Promise<void> {
       return;
     }
 
-    const body = await response.json().catch(() => null);
+    body = await response.json().catch(() => null);
     const url = readResponseUrl(body);
     input.writeStderr(url === null ? 'Saved run.\n' : `Saved run: ${url}\n`);
-
-    if (input.uploadTranscripts === true && token !== null) {
-      await uploadJobTranscripts({
-        apiUrl: resolveApiUrl(input.env),
-        body,
-        dynos: input.dynos,
-        results: input.results,
-        token,
-        writeStderr: input.writeStderr,
-      });
-    }
   } catch {
     input.writeStderr('warning: could not save run; upload request failed.\n');
+    return;
+  }
+
+  if (input.uploadTranscripts === true && token !== null) {
+    await uploadJobTranscripts({
+      apiUrl: resolveApiUrl(input.env),
+      body,
+      dynos: input.dynos,
+      results: input.results,
+      token,
+      writeStderr: input.writeStderr,
+    });
   }
 }
 
@@ -978,11 +981,20 @@ function durationMs(value: number): number {
   return Math.max(0, Math.round(value));
 }
 
+type TranscriptCandidate = {
+  dynoPath: string;
+  jobId: string;
+  jobLabel: string;
+  transcript: string;
+};
+
 type TranscriptUploadTask = {
   jobLabel: string;
   serverJobId: string;
   transcript: string;
 };
+
+type ServerJobRefLookup = string | 'duplicate';
 
 async function uploadJobTranscripts(input: {
   apiUrl: string;
@@ -992,6 +1004,38 @@ async function uploadJobTranscripts(input: {
   token: string;
   writeStderr: (value: string) => void;
 }): Promise<void> {
+  const candidates: TranscriptCandidate[] = [];
+  const localKeyCounts = new Map<string, Map<string, number>>();
+  let offset = 0;
+  for (const dyno of input.dynos) {
+    const dynoPath = truncate(dyno.dynoPath, RUN_UPLOAD_LIMITS.dynoPathLength);
+    let countsForDyno = localKeyCounts.get(dynoPath);
+    if (countsForDyno === undefined) {
+      countsForDyno = new Map<string, number>();
+      localKeyCounts.set(dynoPath, countsForDyno);
+    }
+
+    for (const job of dyno.jobs) {
+      const result = input.results[offset]!;
+      offset += 1;
+      const jobId = truncate(result.jobId, RUN_UPLOAD_LIMITS.scenarioIdLength);
+      countsForDyno.set(jobId, (countsForDyno.get(jobId) ?? 0) + 1);
+
+      const transcript =
+        result.harnessResult?.transcript || result.harnessOutput?.stdout;
+      if (transcript === undefined || transcript.length === 0) {
+        continue;
+      }
+
+      const jobLabel = `${job.scenario.name} (${result.harness}, iter ${result.iteration + 1})`;
+      candidates.push({dynoPath, jobId, jobLabel, transcript});
+    }
+  }
+
+  if (candidates.length === 0) {
+    return;
+  }
+
   const runId = readResponseId(input.body);
   const jobRefs = readResponseJobs(input.body);
   if (runId === null || jobRefs.length === 0) {
@@ -1002,39 +1046,31 @@ async function uploadJobTranscripts(input: {
   }
 
   const serverJobIdsByDyno = indexServerJobIds(jobRefs);
-
   const tasks: TranscriptUploadTask[] = [];
-  let missingRefs = 0;
-  let offset = 0;
-  for (const dyno of input.dynos) {
-    const dynoPath = truncate(dyno.dynoPath, RUN_UPLOAD_LIMITS.dynoPathLength);
-    const serverJobIds = serverJobIdsByDyno.get(dynoPath);
-    for (const job of dyno.jobs) {
-      const result = input.results[offset]!;
-      offset += 1;
-      const transcript = result.harnessResult?.transcript;
-      if (transcript === undefined || transcript.length === 0) {
-        continue;
-      }
-
-      const jobId = truncate(result.jobId, RUN_UPLOAD_LIMITS.scenarioIdLength);
-      const jobLabel = `${job.scenario.name} (${result.harness})`;
-      const serverJobId = serverJobIds?.get(jobId);
-      if (serverJobId === undefined) {
-        missingRefs += 1;
-        input.writeStderr(
-          `warning: could not upload transcript for ${jobLabel}; API did not return a matching job ID.\n`,
-        );
-        continue;
-      }
-
-      tasks.push({jobLabel, serverJobId, transcript});
+  for (const candidate of candidates) {
+    const localCount =
+      localKeyCounts.get(candidate.dynoPath)?.get(candidate.jobId) ?? 0;
+    const serverJobId = serverJobIdsByDyno
+      .get(candidate.dynoPath)
+      ?.get(candidate.jobId);
+    if (localCount > 1 || serverJobId === 'duplicate') {
+      input.writeStderr(
+        `warning: skipped transcript for ${candidate.jobLabel}; duplicate local job ID in run.\n`,
+      );
+      continue;
     }
-  }
+    if (serverJobId === undefined) {
+      input.writeStderr(
+        `warning: could not upload transcript for ${candidate.jobLabel}; API did not return a matching job ID.\n`,
+      );
+      continue;
+    }
 
-  const totalCandidates = tasks.length + missingRefs;
-  if (totalCandidates === 0) {
-    return;
+    tasks.push({
+      jobLabel: candidate.jobLabel,
+      serverJobId,
+      transcript: candidate.transcript,
+    });
   }
 
   const uploaded = await runWithConcurrency(
@@ -1050,11 +1086,11 @@ async function uploadJobTranscripts(input: {
       }),
   );
 
-  const noun = totalCandidates === 1 ? 'transcript' : 'transcripts';
+  const noun = candidates.length === 1 ? 'transcript' : 'transcripts';
   input.writeStderr(
-    uploaded === totalCandidates
+    uploaded === candidates.length
       ? `Uploaded ${uploaded} ${noun}.\n`
-      : `Uploaded ${uploaded} of ${totalCandidates} ${noun}.\n`,
+      : `Uploaded ${uploaded} of ${candidates.length} ${noun}.\n`,
   );
 }
 
@@ -1065,18 +1101,26 @@ async function uploadSingleTranscript(input: {
   token: string;
   writeStderr: (value: string) => void;
 }): Promise<boolean> {
-  const compressed = await gzipAsync(
-    Buffer.from(input.task.transcript, 'utf8'),
-  );
-  if (compressed.byteLength > RUN_ARTIFACT_LIMITS.maxCompressedBytes) {
+  const uncompressedBytes = Buffer.byteLength(input.task.transcript, 'utf8');
+  if (uncompressedBytes > MAX_UNCOMPRESSED_TRANSCRIPT_BYTES) {
     input.writeStderr(
-      `warning: skipped transcript for ${input.task.jobLabel}; compressed size exceeds limit.\n`,
+      `warning: skipped transcript for ${input.task.jobLabel}; transcript exceeds uncompressed size limit.\n`,
     );
     return false;
   }
 
   const url = `${input.apiUrl}/runs/${encodeURIComponent(input.runId)}/jobs/${encodeURIComponent(input.task.serverJobId)}/artifacts/raw_transcript`;
   try {
+    const compressed = await gzipAsync(
+      Buffer.from(input.task.transcript, 'utf8'),
+    );
+    if (compressed.byteLength > RUN_ARTIFACT_LIMITS.maxCompressedBytes) {
+      input.writeStderr(
+        `warning: skipped transcript for ${input.task.jobLabel}; compressed size exceeds limit.\n`,
+      );
+      return false;
+    }
+
     const response = await fetch(url, {
       body: compressed,
       headers: {
@@ -1132,15 +1176,15 @@ async function runWithConcurrency<T>(
 
 function indexServerJobIds(
   jobRefs: readonly RunUploadJobRef[],
-): Map<string, Map<string, string>> {
-  const byDyno = new Map<string, Map<string, string>>();
+): Map<string, Map<string, ServerJobRefLookup>> {
+  const byDyno = new Map<string, Map<string, ServerJobRefLookup>>();
   for (const ref of jobRefs) {
     let byJobId = byDyno.get(ref.dynoPath);
     if (byJobId === undefined) {
-      byJobId = new Map<string, string>();
+      byJobId = new Map<string, ServerJobRefLookup>();
       byDyno.set(ref.dynoPath, byJobId);
     }
-    byJobId.set(ref.jobId, ref.id);
+    byJobId.set(ref.jobId, byJobId.has(ref.jobId) ? 'duplicate' : ref.id);
   }
   return byDyno;
 }
