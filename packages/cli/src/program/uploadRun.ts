@@ -1001,16 +1001,14 @@ async function uploadJobTranscripts(input: {
     return;
   }
 
-  const serverJobIdByKey = new Map<string, string>();
-  for (const ref of jobRefs) {
-    serverJobIdByKey.set(`${ref.dynoPath}\0${ref.jobId}`, ref.id);
-  }
+  const serverJobIdsByDyno = indexServerJobIds(jobRefs);
 
   const tasks: TranscriptUploadTask[] = [];
   let missingRefs = 0;
   let offset = 0;
   for (const dyno of input.dynos) {
     const dynoPath = truncate(dyno.dynoPath, RUN_UPLOAD_LIMITS.dynoPathLength);
+    const serverJobIds = serverJobIdsByDyno.get(dynoPath);
     for (const job of dyno.jobs) {
       const result = input.results[offset]!;
       offset += 1;
@@ -1021,7 +1019,7 @@ async function uploadJobTranscripts(input: {
 
       const jobId = truncate(result.jobId, RUN_UPLOAD_LIMITS.scenarioIdLength);
       const jobLabel = `${job.scenario.name} (${result.harness})`;
-      const serverJobId = serverJobIdByKey.get(`${dynoPath}\0${jobId}`);
+      const serverJobId = serverJobIds?.get(jobId);
       if (serverJobId === undefined) {
         missingRefs += 1;
         input.writeStderr(
@@ -1130,6 +1128,21 @@ async function runWithConcurrency<T>(
   );
 
   return succeeded;
+}
+
+function indexServerJobIds(
+  jobRefs: readonly RunUploadJobRef[],
+): Map<string, Map<string, string>> {
+  const byDyno = new Map<string, Map<string, string>>();
+  for (const ref of jobRefs) {
+    let byJobId = byDyno.get(ref.dynoPath);
+    if (byJobId === undefined) {
+      byJobId = new Map<string, string>();
+      byDyno.set(ref.dynoPath, byJobId);
+    }
+    byJobId.set(ref.jobId, ref.id);
+  }
+  return byDyno;
 }
 
 function readResponseId(body: unknown): string | null {
