@@ -97,6 +97,10 @@ export function buildProgram(input: BuildProgramInput): Command {
     .option('--config <path>', 'path to dyno.config.json')
     .option('--save-run', 'upload a compact run summary after execution')
     .option(
+      '--upload-transcripts',
+      'upload gzipped raw harness transcripts alongside --save-run (owner-only, 7-day retention)',
+    )
+    .option(
       '--permission-mode <mode>',
       `override harness permission mode (values: ${PERMISSION_MODES.join(', ')})`,
     )

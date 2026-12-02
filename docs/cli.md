@@ -220,6 +220,8 @@ validated config and a final summary record.
 --config <path>            Use a specific dyno.config.json file.
 --save-run                 Upload a compact run summary to the dashboard or
                            DYNOBOX_UPLOAD_URL (see Saving Runs below).
+--upload-transcripts       Upload gzipped raw harness transcripts alongside
+                           --save-run (owner-only, 7-day retention).
 ```
 
 Harness IDs are `claude-code`, `codex`, `opencode`, `pi`, `cursor`, and
@@ -515,6 +517,24 @@ richer than the local `--reporter json` output. Failed jobs additionally include
 diagnostics such as command and harness error output. These values are
 length-capped but are **not redacted**, so avoid `--save-run` for runs whose Git
 identity, assertion data, evidence, or diagnostics should not be shared.
+
+### Uploading Raw Transcripts
+
+Add `--upload-transcripts` alongside `--save-run` to upload each job's raw
+harness transcript (gzip-compressed, up to 10 MiB compressed and 50 MiB
+uncompressed per job) to Dynobox:
+
+```bash
+dynobox run --save-run --upload-transcripts
+```
+
+`--upload-transcripts` requires `--save-run` and cannot be used with
+`DYNOBOX_UPLOAD_URL`. Uploaded transcripts are accessible only to the signed-in
+owner (even when a run is marked public) and expire after 7 days. Raw
+transcripts contain full tool outputs and local workspace data and are **not
+redacted**, so use `--upload-transcripts` only when the run contains no
+sensitive secrets. Transcript uploads are best-effort: a failed or oversized
+transcript prints a warning without discarding the saved run summary.
 
 ## Dashboard
 

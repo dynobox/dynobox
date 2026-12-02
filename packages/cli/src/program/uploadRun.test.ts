@@ -1,19 +1,22 @@
 import {execFileSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {gunzipSync} from 'node:zlib';
 
-import {RunUploadV8} from '@dynobox/run-schema';
+import {RUN_ARTIFACT_LIMITS, RunUploadV8} from '@dynobox/run-schema';
 import type {LocalRunnerJob, LocalRunnerResult} from '@dynobox/runner-local';
 import {defineDyno, mcp} from '@dynobox/sdk';
 import {compile} from '@dynobox/sdk/compiler';
-import {describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {buildLocalRunnerJobs} from '../jobs.js';
 import {
   buildRunUploadPayload,
   collectGitMetadata,
   normalizeGitRemote,
+  uploadRun,
 } from './uploadRun.js';
 
 describe('collectGitMetadata', () => {
@@ -1383,5 +1386,323 @@ describe('buildRunUploadPayload', () => {
     expect(diagnostics[1]).toBe(longDiagnostic.slice(0, 2_000));
     expect(diagnostics).toHaveLength(20);
     expect(diagnostics.every((entry) => entry.trim().length > 0)).toBe(true);
+  });
+});
+
+describe('uploadRun transcript uploads', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function makeJob(scenarioId: string, name: string): LocalRunnerJob {
+    return {
+      id: `${scenarioId}.claude-code.iteration.0`,
+      scenario: {
+        id: scenarioId,
+        name,
+        prompt: 'p',
+        harnesses: [{id: 'claude-code'}],
+        setup: [],
+        fixtures: [],
+        cliMocks: {},
+        endpoints: [],
+        assertions: [],
+      },
+      harness: 'claude-code',
+      iteration: 0,
+    };
+  }
+
+  function makeResult(
+    job: LocalRunnerJob,
+    transcript?: string,
+  ): LocalRunnerResult {
+    return {
+      jobId: job.id,
+      scenarioId: job.scenario.id,
+      harness: 'claude-code',
+      harnessVersion: '2.1.4',
+      iteration: 0,
+      status: 'passed',
+      passed: true,
+      workDir: '/tmp/work',
+      setupResult: {success: true, logs: []},
+      ...(transcript === undefined
+        ? {}
+        : {
+            harnessResult: {
+              exitCode: 0,
+              durationMs: 10,
+              transcript,
+              finalMessage: 'done',
+              toolEvents: [],
+            },
+          }),
+      httpEvents: [],
+      harnessCliMockCallCount: 0,
+      cliMockCalls: [],
+      artifacts: [],
+      assertionResults: [],
+      verificationFailed: false,
+      diagnostics: [],
+      warnings: [],
+      timing: {setupMs: 0, harnessMs: 10, assertionsMs: 0, totalMs: 10},
+    };
+  }
+
+  it('uploads gzipped transcripts mapped by explicit job refs regardless of response order', async () => {
+    const jobA = makeJob('scenario.a', 'Alpha');
+    const jobB = makeJob('scenario.b', 'Beta');
+    const jobNoTranscript = makeJob('scenario.c', 'Gamma');
+    const transcriptA = '{"role":"assistant","text":"alpha"}\n';
+    const transcriptB = '{"role":"assistant","text":"beta"}\n';
+
+    const putRequests: Array<{
+      url: string;
+      headers: Record<string, string>;
+      body: Uint8Array;
+    }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === 'POST') {
+          // Return jobs in reversed order to verify matching does not depend on position.
+          return Response.json(
+            {
+              id: 'run-42',
+              url: 'https://dash.dynobox.xyz/runs/run-42',
+              jobs: [
+                {
+                  dynoPath: 'b.dyno.ts',
+                  id: 'srv-job-c',
+                  jobId: jobNoTranscript.id,
+                },
+                {dynoPath: 'b.dyno.ts', id: 'srv-job-b', jobId: jobB.id},
+                {dynoPath: 'a.dyno.ts', id: 'srv-job-a', jobId: jobA.id},
+              ],
+            },
+            {status: 201},
+          );
+        }
+
+        const headers = new Headers(init?.headers);
+        putRequests.push({
+          url,
+          headers: Object.fromEntries(headers.entries()),
+          body: new Uint8Array(init?.body as Uint8Array),
+        });
+        return Response.json(
+          {artifact: {kind: 'raw_transcript'}},
+          {status: 201},
+        );
+      }),
+    );
+
+    const stderr: string[] = [];
+    await uploadRun({
+      dynos: [
+        {dynoPath: 'a.dyno.ts', name: 'A', target: 'agent', jobs: [jobA]},
+        {
+          dynoPath: 'b.dyno.ts',
+          name: 'B',
+          target: 'agent',
+          jobs: [jobB, jobNoTranscript],
+        },
+      ],
+      results: [
+        makeResult(jobA, transcriptA),
+        makeResult(jobB, transcriptB),
+        makeResult(jobNoTranscript),
+      ],
+      runFailed: false,
+      inputPath: '.',
+      uploadTranscripts: true,
+      env: {
+        DYNOBOX_API_URL: 'http://localhost:8787',
+        DYNOBOX_TOKEN: 'dyno_test_token',
+      },
+      writeStderr: (value) => stderr.push(value),
+    });
+
+    expect(putRequests).toHaveLength(2);
+    const byUrl = new Map(putRequests.map((req) => [req.url, req]));
+    const reqA = byUrl.get(
+      'http://localhost:8787/runs/run-42/jobs/srv-job-a/artifacts/raw_transcript',
+    );
+    const reqB = byUrl.get(
+      'http://localhost:8787/runs/run-42/jobs/srv-job-b/artifacts/raw_transcript',
+    );
+    expect(reqA).toBeDefined();
+    expect(reqB).toBeDefined();
+    expect(reqA?.headers.authorization).toBe('Bearer dyno_test_token');
+    expect(reqA?.headers['content-encoding']).toBe('gzip');
+    expect(reqA?.headers['content-type']).toBe('application/x-ndjson');
+    expect(gunzipSync(reqA!.body).toString('utf8')).toBe(transcriptA);
+    expect(gunzipSync(reqB!.body).toString('utf8')).toBe(transcriptB);
+    expect(stderr.join('')).toContain(
+      'Saved run: https://dash.dynobox.xyz/runs/run-42\n',
+    );
+    expect(stderr.join('')).toContain('Uploaded 2 transcripts.\n');
+  });
+
+  it('does not upload transcripts unless uploadTranscripts is true', async () => {
+    const job = makeJob('scenario.a', 'Alpha');
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json(
+        {
+          id: 'run-42',
+          url: 'https://dash.dynobox.xyz/runs/run-42',
+          jobs: [{dynoPath: 'a.dyno.ts', id: 'srv-job-a', jobId: job.id}],
+        },
+        {status: 201},
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const stderr: string[] = [];
+    await uploadRun({
+      dynos: [{dynoPath: 'a.dyno.ts', name: 'A', target: 'agent', jobs: [job]}],
+      results: [makeResult(job, '{"line":1}\n')],
+      runFailed: false,
+      inputPath: '.',
+      env: {
+        DYNOBOX_API_URL: 'http://localhost:8787',
+        DYNOBOX_TOKEN: 'dyno_test_token',
+      },
+      writeStderr: (value) => stderr.push(value),
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(stderr.join('')).not.toContain('Uploaded');
+  });
+
+  it('warns and continues when one transcript fails or API omits job refs', async () => {
+    const jobA = makeJob('scenario.a', 'Alpha');
+    const jobB = makeJob('scenario.b', 'Beta');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (init?.method === 'POST') {
+          return Response.json(
+            {
+              id: 'run-42',
+              url: 'https://dash.dynobox.xyz/runs/run-42',
+              jobs: [
+                {dynoPath: 'a.dyno.ts', id: 'srv-job-a', jobId: jobA.id},
+                {dynoPath: 'a.dyno.ts', id: 'srv-job-b', jobId: jobB.id},
+              ],
+            },
+            {status: 201},
+          );
+        }
+        if (url.includes('srv-job-a')) {
+          return Response.json(
+            {error: {code: 'payload_too_large', message: 'Too large.'}},
+            {status: 413},
+          );
+        }
+        return Response.json(
+          {artifact: {kind: 'raw_transcript'}},
+          {status: 201},
+        );
+      }),
+    );
+
+    const stderr: string[] = [];
+    await uploadRun({
+      dynos: [
+        {dynoPath: 'a.dyno.ts', name: 'A', target: 'agent', jobs: [jobA, jobB]},
+      ],
+      results: [makeResult(jobA, '{"a":1}\n'), makeResult(jobB, '{"b":2}\n')],
+      runFailed: false,
+      inputPath: '.',
+      uploadTranscripts: true,
+      env: {
+        DYNOBOX_API_URL: 'http://localhost:8787',
+        DYNOBOX_TOKEN: 'dyno_test_token',
+      },
+      writeStderr: (value) => stderr.push(value),
+    });
+
+    expect(stderr.join('')).toContain(
+      'warning: could not upload transcript for Alpha (claude-code); API returned HTTP 413 (payload_too_large: Too large.).',
+    );
+    expect(stderr.join('')).toContain('Uploaded 1 of 2 transcripts.\n');
+
+    // Also warn cleanly when an older server returns no job refs.
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          Response.json(
+            {id: 'run-43', url: 'https://dash.dynobox.xyz/runs/run-43'},
+            {status: 201},
+          ),
+        ),
+    );
+    const oldServerStderr: string[] = [];
+    await uploadRun({
+      dynos: [
+        {dynoPath: 'a.dyno.ts', name: 'A', target: 'agent', jobs: [jobA]},
+      ],
+      results: [makeResult(jobA, '{"a":1}\n')],
+      runFailed: false,
+      inputPath: '.',
+      uploadTranscripts: true,
+      env: {
+        DYNOBOX_API_URL: 'http://localhost:8787',
+        DYNOBOX_TOKEN: 'dyno_test_token',
+      },
+      writeStderr: (value) => oldServerStderr.push(value),
+    });
+    expect(oldServerStderr.join('')).toContain(
+      'warning: could not upload transcripts; API did not return job IDs.',
+    );
+  });
+
+  it('skips transcripts whose compressed size exceeds the limit before uploading', async () => {
+    const job = makeJob('scenario.huge', 'Huge');
+    // Incompressible base64 random bytes exceed 10 MiB even after gzip.
+    const hugeTranscript = randomBytes(
+      Math.ceil((RUN_ARTIFACT_LIMITS.maxCompressedBytes * 4) / 3) + 4096,
+    ).toString('base64');
+
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json(
+        {
+          id: 'run-99',
+          url: 'https://dash.dynobox.xyz/runs/run-99',
+          jobs: [{dynoPath: 'a.dyno.ts', id: 'srv-job-huge', jobId: job.id}],
+        },
+        {status: 201},
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const stderr: string[] = [];
+    await uploadRun({
+      dynos: [{dynoPath: 'a.dyno.ts', name: 'A', target: 'agent', jobs: [job]}],
+      results: [makeResult(job, hugeTranscript)],
+      runFailed: false,
+      inputPath: '.',
+      uploadTranscripts: true,
+      env: {
+        DYNOBOX_API_URL: 'http://localhost:8787',
+        DYNOBOX_TOKEN: 'dyno_test_token',
+      },
+      writeStderr: (value) => stderr.push(value),
+    });
+
+    // Only the POST /runs call happened; the oversized PUT was skipped locally.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(stderr.join('')).toContain(
+      'warning: skipped transcript for Huge (claude-code); compressed size exceeds limit.',
+    );
+    expect(stderr.join('')).toContain('Uploaded 0 of 1 transcript.\n');
   });
 });

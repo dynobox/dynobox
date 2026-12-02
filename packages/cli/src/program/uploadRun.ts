@@ -1,11 +1,13 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {gzip} from 'node:zlib';
 
 import {
   describeCommandMatcher as describeCommandMatcherText,
   describeShellCommandMatcher,
 } from '@dynobox/evaluators';
 import {
+  RUN_ARTIFACT_LIMITS,
   RUN_UPLOAD_LIMITS,
   RUN_UPLOAD_SCHEMA_VERSION,
   type RunUploadAssertionDefinitionV2,
@@ -19,6 +21,7 @@ import {
   type RunUploadJobConversationV7,
   type RunUploadJobHttpV8,
   type RunUploadJobMcpV5,
+  type RunUploadJobRef,
   type RunUploadJobV8,
   type RunUploadV8 as RunUploadPayloadV8,
   RunUploadV8,
@@ -61,7 +64,10 @@ import {type AuthEnvironment, resolveAuthToken} from './auth.js';
 import {resolveApiUrl} from './identityApi.js';
 
 const execFileAsync = promisify(execFile);
+const gzipAsync = promisify(gzip);
 const RUN_UPLOAD_TIMEOUT_MS = 10_000;
+const ARTIFACT_UPLOAD_TIMEOUT_MS = 30_000;
+const TRANSCRIPT_UPLOAD_CONCURRENCY = 4;
 
 /**
  * One compiled dyno file's slice of the run. `jobs` must appear in the same
@@ -84,6 +90,8 @@ export type UploadRunInput = {
   runFailed: boolean;
   /** The path the CLI was pointed at (`dynobox run <inputPath>`). */
   inputPath: string;
+  /** Upload gzipped raw harness transcripts after the run summary is saved. */
+  uploadTranscripts?: boolean;
   env?: AuthEnvironment;
   writeStderr: (value: string) => void;
 };
@@ -142,6 +150,17 @@ export async function uploadRun(input: UploadRunInput): Promise<void> {
     const body = await response.json().catch(() => null);
     const url = readResponseUrl(body);
     input.writeStderr(url === null ? 'Saved run.\n' : `Saved run: ${url}\n`);
+
+    if (input.uploadTranscripts === true && token !== null) {
+      await uploadJobTranscripts({
+        apiUrl: resolveApiUrl(input.env),
+        body,
+        dynos: input.dynos,
+        results: input.results,
+        token,
+        writeStderr: input.writeStderr,
+      });
+    }
   } catch {
     input.writeStderr('warning: could not save run; upload request failed.\n');
   }
@@ -957,6 +976,198 @@ function truncateNullableDetail(value: string | null): string | null {
 function durationMs(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.round(value));
+}
+
+type TranscriptUploadTask = {
+  jobLabel: string;
+  serverJobId: string;
+  transcript: string;
+};
+
+async function uploadJobTranscripts(input: {
+  apiUrl: string;
+  body: unknown;
+  dynos: readonly UploadRunDynoInput[];
+  results: readonly LocalRunnerResult[];
+  token: string;
+  writeStderr: (value: string) => void;
+}): Promise<void> {
+  const runId = readResponseId(input.body);
+  const jobRefs = readResponseJobs(input.body);
+  if (runId === null || jobRefs.length === 0) {
+    input.writeStderr(
+      'warning: could not upload transcripts; API did not return job IDs.\n',
+    );
+    return;
+  }
+
+  const serverJobIdByKey = new Map<string, string>();
+  for (const ref of jobRefs) {
+    serverJobIdByKey.set(`${ref.dynoPath}\0${ref.jobId}`, ref.id);
+  }
+
+  const tasks: TranscriptUploadTask[] = [];
+  let missingRefs = 0;
+  let offset = 0;
+  for (const dyno of input.dynos) {
+    const dynoPath = truncate(dyno.dynoPath, RUN_UPLOAD_LIMITS.dynoPathLength);
+    for (const job of dyno.jobs) {
+      const result = input.results[offset]!;
+      offset += 1;
+      const transcript = result.harnessResult?.transcript;
+      if (transcript === undefined || transcript.length === 0) {
+        continue;
+      }
+
+      const jobId = truncate(result.jobId, RUN_UPLOAD_LIMITS.scenarioIdLength);
+      const jobLabel = `${job.scenario.name} (${result.harness})`;
+      const serverJobId = serverJobIdByKey.get(`${dynoPath}\0${jobId}`);
+      if (serverJobId === undefined) {
+        missingRefs += 1;
+        input.writeStderr(
+          `warning: could not upload transcript for ${jobLabel}; API did not return a matching job ID.\n`,
+        );
+        continue;
+      }
+
+      tasks.push({jobLabel, serverJobId, transcript});
+    }
+  }
+
+  const totalCandidates = tasks.length + missingRefs;
+  if (totalCandidates === 0) {
+    return;
+  }
+
+  const uploaded = await runWithConcurrency(
+    tasks,
+    TRANSCRIPT_UPLOAD_CONCURRENCY,
+    (task) =>
+      uploadSingleTranscript({
+        apiUrl: input.apiUrl,
+        runId,
+        task,
+        token: input.token,
+        writeStderr: input.writeStderr,
+      }),
+  );
+
+  const noun = totalCandidates === 1 ? 'transcript' : 'transcripts';
+  input.writeStderr(
+    uploaded === totalCandidates
+      ? `Uploaded ${uploaded} ${noun}.\n`
+      : `Uploaded ${uploaded} of ${totalCandidates} ${noun}.\n`,
+  );
+}
+
+async function uploadSingleTranscript(input: {
+  apiUrl: string;
+  runId: string;
+  task: TranscriptUploadTask;
+  token: string;
+  writeStderr: (value: string) => void;
+}): Promise<boolean> {
+  const compressed = await gzipAsync(
+    Buffer.from(input.task.transcript, 'utf8'),
+  );
+  if (compressed.byteLength > RUN_ARTIFACT_LIMITS.maxCompressedBytes) {
+    input.writeStderr(
+      `warning: skipped transcript for ${input.task.jobLabel}; compressed size exceeds limit.\n`,
+    );
+    return false;
+  }
+
+  const url = `${input.apiUrl}/runs/${encodeURIComponent(input.runId)}/jobs/${encodeURIComponent(input.task.serverJobId)}/artifacts/raw_transcript`;
+  try {
+    const response = await fetch(url, {
+      body: compressed,
+      headers: {
+        authorization: `Bearer ${input.token}`,
+        'content-encoding': 'gzip',
+        'content-type': 'application/x-ndjson',
+      },
+      method: 'PUT',
+      signal: AbortSignal.timeout(ARTIFACT_UPLOAD_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      const message = await readErrorMessage(response);
+      input.writeStderr(
+        `warning: could not upload transcript for ${input.task.jobLabel}; API returned HTTP ${response.status}${message === null ? '' : ` (${message})`}.\n`,
+      );
+      return false;
+    }
+
+    return true;
+  } catch {
+    input.writeStderr(
+      `warning: could not upload transcript for ${input.task.jobLabel}; upload request failed.\n`,
+    );
+    return false;
+  }
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<boolean>,
+): Promise<number> {
+  let nextIndex = 0;
+  let succeeded = 0;
+  const workerCount = Math.min(limit, items.length);
+
+  await Promise.all(
+    Array.from({length: workerCount}, async () => {
+      for (;;) {
+        const index = nextIndex;
+        if (index >= items.length) return;
+        nextIndex += 1;
+        if (await worker(items[index]!)) {
+          succeeded += 1;
+        }
+      }
+    }),
+  );
+
+  return succeeded;
+}
+
+function readResponseId(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('id' in body)) {
+    return null;
+  }
+  const id = body.id;
+  return typeof id === 'string' && id.trim().length > 0 ? id : null;
+}
+
+function readResponseJobs(body: unknown): RunUploadJobRef[] {
+  if (typeof body !== 'object' || body === null || !('jobs' in body)) {
+    return [];
+  }
+  const jobs = body.jobs;
+  if (!Array.isArray(jobs)) {
+    return [];
+  }
+  const refs: RunUploadJobRef[] = [];
+  for (const entry of jobs) {
+    if (
+      typeof entry === 'object' &&
+      entry !== null &&
+      'id' in entry &&
+      'dynoPath' in entry &&
+      'jobId' in entry &&
+      typeof entry.id === 'string' &&
+      typeof entry.dynoPath === 'string' &&
+      typeof entry.jobId === 'string'
+    ) {
+      refs.push({
+        dynoPath: entry.dynoPath,
+        id: entry.id,
+        jobId: entry.jobId,
+      });
+    }
+  }
+  return refs;
 }
 
 function readResponseUrl(body: unknown): string | null {

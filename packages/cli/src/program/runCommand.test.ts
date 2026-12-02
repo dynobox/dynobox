@@ -491,6 +491,110 @@ export default defineDyno({
     },
   );
 
+  it('errors before running when --upload-transcripts is passed without --save-run', async () => {
+    const fetchMock = stubFetch(async () => Response.json({id: 'run-1'}));
+    const harness = createPassingHarness();
+    const runSpy = vi.spyOn(harness, 'run');
+
+    const result = await executeCli(
+      ['run', fixtures.validConfigPath, '--upload-transcripts'],
+      {
+        env: {DYNOBOX_TOKEN: 'valid-token'},
+        harnesses: [harness],
+      },
+    );
+
+    expect(result.exitCode).toBe(configErrorExitCode);
+    expect(result.stderr).toContain(
+      '--upload-transcripts requires --save-run.',
+    );
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.stdout).toBe('');
+  });
+
+  it('errors before running when --upload-transcripts is combined with DYNOBOX_UPLOAD_URL', async () => {
+    const fetchMock = stubFetch(async () => Response.json({id: 'run-1'}));
+    const harness = createPassingHarness();
+    const runSpy = vi.spyOn(harness, 'run');
+
+    const result = await executeCli(
+      ['run', fixtures.validConfigPath, '--save-run', '--upload-transcripts'],
+      {
+        env: {DYNOBOX_UPLOAD_URL: 'https://uploads.example/run-hook'},
+        harnesses: [harness],
+      },
+    );
+
+    expect(result.exitCode).toBe(configErrorExitCode);
+    expect(result.stderr).toContain(
+      '--upload-transcripts cannot be used with DYNOBOX_UPLOAD_URL.',
+    );
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.stdout).toBe('');
+  });
+
+  it('uploads raw transcripts when --save-run --upload-transcripts is passed', async () => {
+    const putUrls: string[] = [];
+    stubFetch(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/auth/identity')) {
+        return Response.json({
+          identity: {provider: 'supabase', subjectId: 'u1'},
+        });
+      }
+      if (init?.method === 'POST' && url.endsWith('/runs')) {
+        const body = JSON.parse(String(init.body)) as {
+          dynos: Array<{dynoPath: string; jobs: Array<{jobId: string}>}>;
+        };
+        const jobs = body.dynos.flatMap((dyno) =>
+          dyno.jobs.map((job, idx) => ({
+            dynoPath: dyno.dynoPath,
+            id: `srv-job-${idx + 1}`,
+            jobId: job.jobId,
+          })),
+        );
+        return Response.json(
+          {
+            id: 'run-123',
+            jobs,
+            url: 'https://dash.dynobox.xyz/runs/run-123',
+          },
+          {status: 201},
+        );
+      }
+      if (init?.method === 'PUT') {
+        putUrls.push(url);
+        return Response.json(
+          {artifact: {kind: 'raw_transcript'}},
+          {status: 201},
+        );
+      }
+      return Response.json({}, {status: 404});
+    });
+
+    const result = await executeCli(
+      ['run', fixtures.validConfigPath, '--save-run', '--upload-transcripts'],
+      {
+        env: {
+          DYNOBOX_API_URL: 'http://localhost:8787',
+          DYNOBOX_TOKEN: 'valid-token',
+        },
+        harnesses: [createPassingHarness()],
+      },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(putUrls).toEqual([
+      'http://localhost:8787/runs/run-123/jobs/srv-job-1/artifacts/raw_transcript',
+    ]);
+    expect(result.stderr).toContain(
+      'Saved run: https://dash.dynobox.xyz/runs/run-123',
+    );
+    expect(result.stderr).toContain('Uploaded 1 transcript.');
+  });
+
   it('errors before running when --save-run has no token', async () => {
     const fetchMock = stubFetch(async () => Response.json({id: 'run-1'}));
     const harness = createPassingHarness();

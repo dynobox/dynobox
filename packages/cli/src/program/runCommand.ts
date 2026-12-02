@@ -108,6 +108,7 @@ export type RunCommandFlags = {
   debug?: boolean;
   reporter?: string;
   saveRun?: boolean;
+  uploadTranscripts?: boolean;
   scenario?: string[];
   iterations?: string;
   timeout?: string;
@@ -170,6 +171,12 @@ export async function runCommandAction(
     writeStderr,
   );
   const scenarioPatterns = validateScenarioFilters(commandFlags.scenario);
+  validateUploadTranscriptsFlags(
+    commandFlags,
+    options.env,
+    inputLabel,
+    writeStderr,
+  );
 
   const {files, configPath: appliedConfigPath} = await discoverOrFail(
     configPath,
@@ -355,6 +362,9 @@ export async function runCommandAction(
         results,
         runFailed,
         inputPath: inputLabel,
+        ...(commandFlags.uploadTranscripts === true
+          ? {uploadTranscripts: true}
+          : {}),
         ...(options.env === undefined ? {} : {env: options.env}),
         writeStderr,
       });
@@ -372,6 +382,43 @@ export async function runCommandAction(
   } finally {
     process.off('SIGINT', interrupt);
     process.off('SIGTERM', terminate);
+  }
+}
+
+function validateUploadTranscriptsFlags(
+  commandFlags: RunCommandFlags,
+  env: ExecuteCliOptions['env'],
+  inputLabel: string,
+  writeStderr: OutputWriter,
+): void {
+  if (commandFlags.uploadTranscripts !== true) return;
+
+  if (commandFlags.saveRun !== true) {
+    writeStderr(
+      renderRunConfigErrorMessage(
+        inputLabel,
+        '--upload-transcripts requires --save-run.',
+      ),
+    );
+    throw new CommanderError(
+      configErrorExitCode,
+      'dynobox.config',
+      '--upload-transcripts requires --save-run',
+    );
+  }
+
+  if (resolveCustomUploadUrl(env) !== null) {
+    writeStderr(
+      renderRunConfigErrorMessage(
+        inputLabel,
+        '--upload-transcripts cannot be used with DYNOBOX_UPLOAD_URL.',
+      ),
+    );
+    throw new CommanderError(
+      configErrorExitCode,
+      'dynobox.config',
+      '--upload-transcripts cannot be used with DYNOBOX_UPLOAD_URL',
+    );
   }
 }
 
