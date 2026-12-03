@@ -13,6 +13,7 @@ import {
   textFromContent,
 } from './parsing.js';
 import {runStreamingHarness} from './runStreamingHarness.js';
+import {normalizeToolKind} from './toolEvents.js';
 import type {
   Harness,
   HarnessInput,
@@ -405,17 +406,36 @@ function parseToolEvent(
     );
   }
 
-  const command = parseCommand(candidate);
-  if (command !== undefined) {
+  if (candidate.type === 'collab_tool_call') {
+    const rawName =
+      typeof candidate.tool === 'string' && candidate.tool.length > 0
+        ? candidate.tool
+        : 'collab_tool_call';
     return createToolEvent(
-      parseRawToolName(candidate) ?? 'shell',
+      rawName,
+      parseToolInput(candidate),
+      parseStatus(candidate, event),
+      parseFailureMessage(candidate, event),
+      'task',
+    );
+  }
+
+  const rawName = parseRawToolName(candidate);
+  const command = parseCommand(candidate);
+  if (
+    command !== undefined &&
+    (rawName === undefined
+      ? candidate.type === undefined
+      : normalizeToolKind(rawName) === 'shell')
+  ) {
+    return createToolEvent(
+      rawName ?? 'shell',
       {command},
       parseStatus(candidate, event),
       parseFailureMessage(candidate, event),
     );
   }
 
-  const rawName = parseRawToolName(candidate);
   if (rawName === undefined) return undefined;
 
   return createToolEvent(
@@ -484,6 +504,7 @@ function isKnownToolType(value: string): boolean {
     'bash',
     'command_execution',
     'edit_file',
+    'exec_command',
     'function_call',
     'grep',
     'local_shell_call',
@@ -491,6 +512,7 @@ function isKnownToolType(value: string): boolean {
     'search_files',
     'shell',
     'tool_call',
+    'view_image',
     'web_fetch',
     'web_search',
     'write_file',

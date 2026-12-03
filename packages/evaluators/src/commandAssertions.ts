@@ -908,6 +908,7 @@ function cwdFromInput(input: unknown): string | undefined {
   }
   const record = input as Record<string, unknown>;
   if (typeof record.cwd === 'string') return record.cwd;
+  if (typeof record.Cwd === 'string') return record.Cwd;
   if (typeof record.workdir === 'string') return record.workdir;
   if (typeof record.workDir === 'string') return record.workDir;
   return undefined;

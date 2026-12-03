@@ -8,6 +8,19 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+### `dynobox` (CLI)
+
+- Map additional built-in Claude Code and Codex CLI tools to canonical tool
+  kinds: Claude Code `PowerShell` (`shell`), `ListMcpResourcesTool` /
+  `ReadMcpResourceTool` / `WaitForMcpServers` (`mcp`), and subagent/process/schedule
+  tools (`task`); Codex `exec_command` (`shell`), `view_image` (`read_file`),
+  and V1/V2 multi-agent / `write_stdin` tools (`task`).
+- Parse Claude Code `server_tool_use` and `mcp_tool_use` blocks (and their
+  assistant `*_tool_result` blocks) into tool events, parse Codex
+  `collab_tool_call` items as `task` events using `item.tool`, limit Codex
+  shell command promotion to known shell calls, and read Antigravity
+  `run_command` `Cwd` inputs in command assertions.
+
 ---
 
 ## dynobox@0.22.1 — 2026-12-03

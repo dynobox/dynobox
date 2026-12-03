@@ -862,14 +862,32 @@ describe('parseCodexJson', () => {
 
   it('parses function call arguments for shell commands', () => {
     const parsed = parseCodexJson(
-      jsonl({
-        type: 'item.completed',
-        item: {
-          type: 'function_call',
-          name: 'shell',
-          arguments: JSON.stringify({cmd: 'git status'}),
+      jsonl(
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'shell',
+            arguments: JSON.stringify({cmd: 'git status'}),
+          },
         },
-      }),
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'exec_command',
+            arguments: JSON.stringify({cmd: 'pnpm test'}),
+          },
+        },
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'view_image',
+            arguments: JSON.stringify({path: 'docs/diagram.png'}),
+          },
+        },
+      ),
     );
 
     expect(parsed.toolEvents).toEqual([
@@ -878,6 +896,100 @@ describe('parseCodexJson', () => {
         rawName: 'shell',
         input: {command: 'git status'},
         command: 'git status',
+      },
+      {
+        kind: 'shell',
+        rawName: 'exec_command',
+        input: {command: 'pnpm test'},
+        command: 'pnpm test',
+      },
+      {
+        kind: 'read_file',
+        rawName: 'view_image',
+        input: {path: 'docs/diagram.png'},
+      },
+    ]);
+  });
+
+  it('parses Codex collab_tool_call items as task events using item.tool', () => {
+    const spawnItem = {
+      id: 'item_0',
+      type: 'collab_tool_call',
+      tool: 'spawn_agent',
+      sender_thread_id: 'thread-parent',
+      receiver_thread_ids: ['thread-child'],
+      prompt: 'Inspect the failing test.',
+      agents_states: {
+        'thread-child': {status: 'completed', message: 'Found the cause.'},
+      },
+      status: 'completed',
+    };
+    const waitItem = {
+      id: 'item_1',
+      type: 'collab_tool_call',
+      tool: 'wait',
+      sender_thread_id: 'thread-parent',
+      receiver_thread_ids: ['thread-child'],
+      status: 'failed',
+      error: {message: 'Agent timed out'},
+    };
+
+    const parsed = parseCodexJson(
+      jsonl(
+        {type: 'item.completed', item: spawnItem},
+        {type: 'item.completed', item: waitItem},
+      ),
+    );
+
+    expect(parsed.toolEvents).toEqual([
+      {
+        kind: 'task',
+        rawName: 'spawn_agent',
+        input: spawnItem,
+        status: 'success',
+      },
+      {
+        kind: 'task',
+        rawName: 'wait',
+        input: waitItem,
+        status: 'failure',
+        message: 'Agent timed out',
+      },
+    ]);
+  });
+
+  it('does not classify non-shell tools with command or cmd arguments as shell calls', () => {
+    const parsed = parseCodexJson(
+      jsonl(
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'custom_tool',
+            arguments: JSON.stringify({cmd: 'git status'}),
+          },
+        },
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'another_tool',
+            arguments: JSON.stringify({command: 'pnpm test'}),
+          },
+        },
+      ),
+    );
+
+    expect(parsed.toolEvents).toEqual([
+      {
+        kind: 'unknown',
+        rawName: 'custom_tool',
+        input: {cmd: 'git status'},
+      },
+      {
+        kind: 'unknown',
+        rawName: 'another_tool',
+        input: {command: 'pnpm test'},
       },
     ]);
   });

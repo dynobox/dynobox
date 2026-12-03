@@ -569,6 +569,81 @@ describe('parseClaudeCodeStreamJson', () => {
     expect(parsed.toolEvents[0]?.status).toBeUndefined();
   });
 
+  it('extracts server_tool_use and mcp_tool_use blocks and pairs assistant tool results', () => {
+    const parsed = parseClaudeCodeStreamJson(
+      jsonl(
+        {
+          type: 'assistant',
+          message: {
+            content: [
+              {
+                type: 'server_tool_use',
+                id: 'srvtoolu_1',
+                name: 'web_search',
+                input: {query: 'dynobox'},
+              },
+              {
+                type: 'web_search_tool_result',
+                tool_use_id: 'srvtoolu_1',
+                content: [{type: 'web_search_result', title: 'Dynobox'}],
+              },
+              {
+                type: 'server_tool_use',
+                id: 'srvtoolu_2',
+                name: 'web_fetch',
+                input: {url: 'https://example.com'},
+              },
+              {
+                type: 'web_fetch_tool_result',
+                tool_use_id: 'srvtoolu_2',
+                content: {
+                  type: 'web_fetch_tool_result_error',
+                  error_code: 'unavailable',
+                },
+              },
+              {
+                type: 'mcp_tool_use',
+                id: 'mcptoolu_1',
+                server_name: 'tracker',
+                name: 'get_issue',
+                input: {id: 'DYNO-1'},
+              },
+              {
+                type: 'mcp_tool_result',
+                tool_use_id: 'mcptoolu_1',
+                is_error: false,
+                content: [{type: 'text', text: '{"id":"DYNO-1"}'}],
+              },
+            ],
+          },
+        },
+        {type: 'result', result: 'Done.'},
+      ),
+    );
+
+    expect(parsed.toolEvents).toEqual([
+      {
+        kind: 'web_search',
+        rawName: 'web_search',
+        input: {query: 'dynobox'},
+        status: 'success',
+      },
+      {
+        kind: 'web_fetch',
+        rawName: 'web_fetch',
+        input: {url: 'https://example.com'},
+        status: 'failure',
+        message: 'unavailable',
+      },
+      {
+        kind: 'mcp',
+        rawName: 'get_issue',
+        input: {id: 'DYNO-1'},
+        status: 'success',
+      },
+    ]);
+  });
+
   it('throws a clear error for malformed JSONL', () => {
     expect(() =>
       parseClaudeCodeStreamJson('{"type":"assistant"}\nnope'),
@@ -617,5 +692,47 @@ describe('createClaudeCodeLineParser', () => {
       status: 'failure',
       message: 'Exit code 1',
     });
+  });
+
+  it('pairs server_tool_use with a *_tool_result on a later assistant line', () => {
+    const parseLine = createClaudeCodeLineParser();
+    const [toolEvent] = parseLine(
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: {query: 'dynobox'},
+            },
+          ],
+        },
+      }),
+    ).toolEvents;
+    expect(toolEvent).toEqual({
+      kind: 'web_search',
+      rawName: 'web_search',
+      input: {query: 'dynobox'},
+    });
+
+    const resultLine = parseLine(
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: 'srvtoolu_1',
+              content: [{type: 'web_search_result', title: 'Dynobox'}],
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(resultLine.toolEvents).toEqual([]);
+    expect(toolEvent?.status).toBe('success');
   });
 });
