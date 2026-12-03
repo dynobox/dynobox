@@ -731,25 +731,6 @@ describe('CLI mock command observations', () => {
     expect(notCalled.passed).toBe(false);
   });
 
-  it('reads PascalCase Cwd from Antigravity run_command inputs', () => {
-    const observed = extractObservedCommands([
-      {
-        kind: 'shell',
-        rawName: 'run_command',
-        input: {CommandLine: 'pnpm test', Cwd: '/work/subdir'},
-        command: 'pnpm test',
-      },
-    ]);
-
-    expect(observed).toEqual([
-      expect.objectContaining({
-        executable: 'pnpm',
-        argv: ['test'],
-        cwd: '/work/subdir',
-      }),
-    ]);
-  });
-
   it('does not use unrecorded bare mocked commands as assertion evidence', () => {
     const called = evaluateCommandCalledAssertion(
       {
@@ -772,5 +753,26 @@ describe('CLI mock command observations', () => {
 
     expect(called.passed).toBe(false);
     expect(notCalled.passed).toBe(true);
+  });
+});
+
+describe('extractObservedCommands input metadata', () => {
+  it('reads PascalCase Cwd from Antigravity run_command inputs', () => {
+    const observed = extractObservedCommands([
+      {
+        kind: 'shell',
+        rawName: 'run_command',
+        input: {CommandLine: 'pnpm test', Cwd: '/work/subdir'},
+        command: 'pnpm test',
+      },
+    ]);
+
+    expect(observed).toEqual([
+      expect.objectContaining({
+        executable: 'pnpm',
+        argv: ['test'],
+        cwd: '/work/subdir',
+      }),
+    ]);
   });
 });

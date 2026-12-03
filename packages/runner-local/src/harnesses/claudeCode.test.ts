@@ -693,4 +693,46 @@ describe('createClaudeCodeLineParser', () => {
       message: 'Exit code 1',
     });
   });
+
+  it('pairs server_tool_use with a *_tool_result on a later assistant line', () => {
+    const parseLine = createClaudeCodeLineParser();
+    const [toolEvent] = parseLine(
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            {
+              type: 'server_tool_use',
+              id: 'srvtoolu_1',
+              name: 'web_search',
+              input: {query: 'dynobox'},
+            },
+          ],
+        },
+      }),
+    ).toolEvents;
+    expect(toolEvent).toEqual({
+      kind: 'web_search',
+      rawName: 'web_search',
+      input: {query: 'dynobox'},
+    });
+
+    const resultLine = parseLine(
+      JSON.stringify({
+        type: 'assistant',
+        message: {
+          content: [
+            {
+              type: 'web_search_tool_result',
+              tool_use_id: 'srvtoolu_1',
+              content: [{type: 'web_search_result', title: 'Dynobox'}],
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(resultLine.toolEvents).toEqual([]);
+    expect(toolEvent?.status).toBe('success');
+  });
 });
