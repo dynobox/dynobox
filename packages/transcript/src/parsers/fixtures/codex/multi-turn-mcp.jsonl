@@ -1,0 +1,14 @@
+{"type":"thread.started","thread_id":"01a23d29-bdfc-7ff2-81c3-c51d0d263e82"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll read DYNO-7’s current status through the tracker, then ask whether you want it closed and wait for your answer."}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"tracker_dynobox","tool":"get_issue","arguments":{"id":"DYNO-7"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"tracker_dynobox","tool":"get_issue","arguments":{"id":"DYNO-7"},"result":{"content":[{"type":"text","text":"{\"id\":\"DYNO-7\",\"title\":\"Resume sessions between turns\",\"status\":\"In Review\"}"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"DYNO-7 (“Resume sessions between turns”) is **In Review**. Would you like me to close it?"}}
+{"type":"turn.completed","usage":{"input_tokens":55666,"cached_input_tokens":49152,"cache_write_input_tokens":0,"output_tokens":137,"reasoning_output_tokens":0}}
+{"type":"thread.started","thread_id":"01a23d29-bdfc-7ff2-81c3-c51d0d263e82"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll close DYNO-7, then give the one-word mascot reminder."}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"tracker_dynobox","tool":"close_issue","arguments":{"id":"DYNO-7"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"tracker_dynobox","tool":"close_issue","arguments":{"id":"DYNO-7"},"result":{"content":[{"type":"text","text":"{\"success\":true}"}],"structured_content":null},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Osprey"}}
+{"type":"turn.completed","usage":{"input_tokens":112261,"cached_input_tokens":104832,"cache_write_input_tokens":0,"output_tokens":250,"reasoning_output_tokens":9}}
