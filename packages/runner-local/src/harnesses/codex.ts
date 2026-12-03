@@ -412,6 +412,7 @@ function parseToolEvent(
       {command},
       parseStatus(candidate, event),
       parseFailureMessage(candidate, event),
+      'shell',
     );
   }
 
@@ -484,6 +485,7 @@ function isKnownToolType(value: string): boolean {
     'bash',
     'command_execution',
     'edit_file',
+    'exec_command',
     'function_call',
     'grep',
     'local_shell_call',
@@ -491,6 +493,7 @@ function isKnownToolType(value: string): boolean {
     'search_files',
     'shell',
     'tool_call',
+    'view_image',
     'web_fetch',
     'web_search',
     'write_file',

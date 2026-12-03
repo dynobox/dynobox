@@ -186,13 +186,12 @@ export function createClaudeCodeLineParser(): ClaudeCodeLineParser {
       lineNumber,
       'Claude Code stream JSON line',
     );
-    applyToolResults(event, pending);
-
     const hookEvent = parseToolEvent(event);
     const toolUses = parseAssistantToolUses(event);
     for (const {id, toolEvent} of toolUses) {
       if (id !== undefined) pending.set(id, toolEvent);
     }
+    applyToolResults(event, pending);
     const toolEvents = [
       ...(hookEvent === undefined ? [] : [hookEvent]),
       ...toolUses.map(({toolEvent}) => toolEvent),
@@ -212,28 +211,43 @@ function applyToolResults(
   event: JsonObject,
   pending: Map<string, ToolEvent>,
 ): void {
-  if (event.type !== 'user') return;
+  if (event.type !== 'user' && event.type !== 'assistant') return;
   const content = messageContent(event);
   if (!Array.isArray(content)) return;
 
   for (const part of content) {
     if (
       !isRecord(part) ||
-      part.type !== 'tool_result' ||
+      typeof part.type !== 'string' ||
       typeof part.tool_use_id !== 'string'
     ) {
       continue;
     }
+    const isResultPart =
+      event.type === 'user'
+        ? part.type === 'tool_result'
+        : part.type.endsWith('_tool_result');
+    if (!isResultPart) continue;
+
     const toolEvent = pending.get(part.tool_use_id);
     if (toolEvent === undefined) continue;
     pending.delete(part.tool_use_id);
 
-    if (part.is_error !== true) {
+    const contentRecord = isRecord(part.content) ? part.content : undefined;
+    const isError =
+      part.is_error === true ||
+      (typeof contentRecord?.type === 'string' &&
+        contentRecord.type.endsWith('_error'));
+    if (!isError) {
       toolEvent.status = 'success';
       continue;
     }
     toolEvent.status = 'failure';
-    const message = textFromContent(part.content)?.trim();
+    const message =
+      textFromContent(part.content)?.trim() ??
+      (typeof contentRecord?.error_code === 'string'
+        ? contentRecord.error_code
+        : undefined);
     if (message !== undefined && message.length > 0) {
       toolEvent.message = message;
     }
@@ -258,6 +272,12 @@ function parseToolEvent(event: JsonObject): ToolEvent | undefined {
   );
 }
 
+const TOOL_USE_PART_TYPES = new Set([
+  'tool_use',
+  'server_tool_use',
+  'mcp_tool_use',
+]);
+
 function parseAssistantToolUses(
   event: JsonObject,
 ): {id: string | undefined; toolEvent: ToolEvent}[] {
@@ -269,7 +289,8 @@ function parseAssistantToolUses(
   return content.flatMap((part) => {
     if (
       !isRecord(part) ||
-      part.type !== 'tool_use' ||
+      typeof part.type !== 'string' ||
+      !TOOL_USE_PART_TYPES.has(part.type) ||
       typeof part.name !== 'string' ||
       !('input' in part)
     ) {
@@ -282,7 +303,13 @@ function parseAssistantToolUses(
           typeof part.id === 'string' && part.id.length > 0
             ? part.id
             : undefined,
-        toolEvent: createToolEvent(part.name, part.input),
+        toolEvent: createToolEvent(
+          part.name,
+          part.input,
+          undefined,
+          undefined,
+          part.type === 'mcp_tool_use' ? 'mcp' : undefined,
+        ),
       },
     ];
   });

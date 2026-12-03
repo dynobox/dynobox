@@ -9,16 +9,21 @@ export function normalizeToolKind(rawName: string): ToolKind {
     rawName === 'call_mcp_tool' ||
     rawName === 'list_mcp_resources' ||
     rawName === 'list_mcp_resource_templates' ||
-    rawName === 'read_mcp_resource'
+    rawName === 'read_mcp_resource' ||
+    rawName === 'ListMcpResourcesTool' ||
+    rawName === 'ReadMcpResourceTool' ||
+    rawName === 'WaitForMcpServers'
   ) {
     return 'mcp';
   }
 
   switch (rawName) {
     case 'Bash':
+    case 'PowerShell':
     case 'bash':
     case 'shell':
     case 'command_execution':
+    case 'exec_command':
     case 'local_shell_call':
     case 'run_command':
       return 'shell';
@@ -26,6 +31,7 @@ export function normalizeToolKind(rawName: string): ToolKind {
     case 'read':
     case 'read_file':
     case 'view_file':
+    case 'view_image':
       return 'read_file';
     case 'Write':
     case 'write':
@@ -73,6 +79,16 @@ export function normalizeToolKind(rawName: string): ToolKind {
     // and some init tool lists still say `Task`.
     case 'Task':
     case 'Agent':
+    case 'ListAgents':
+    case 'SendMessage':
+    case 'SubagentHandback':
+    case 'TaskStop':
+    case 'Monitor':
+    case 'CronCreate':
+    case 'CronDelete':
+    case 'CronList':
+    case 'ScheduleWakeup':
+    case 'RemoteTrigger':
     case 'task':
     case 'invoke_subagent':
     case 'background_task':
@@ -81,6 +97,17 @@ export function normalizeToolKind(rawName: string): ToolKind {
     case 'define_subagent':
     case 'send_message':
     case 'manage_subagents':
+    case 'spawn_agent':
+    case 'followup_task':
+    case 'interrupt_agent':
+    case 'list_agents':
+    case 'wait_agent':
+    case 'write_stdin':
+    case 'multi_agent_v1.spawn_agent':
+    case 'multi_agent_v1.send_input':
+    case 'multi_agent_v1.wait_agent':
+    case 'multi_agent_v1.close_agent':
+    case 'multi_agent_v1.resume_agent':
       return 'task';
     case 'Skill':
     case 'skill':

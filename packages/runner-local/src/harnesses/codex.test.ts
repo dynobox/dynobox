@@ -862,14 +862,32 @@ describe('parseCodexJson', () => {
 
   it('parses function call arguments for shell commands', () => {
     const parsed = parseCodexJson(
-      jsonl({
-        type: 'item.completed',
-        item: {
-          type: 'function_call',
-          name: 'shell',
-          arguments: JSON.stringify({cmd: 'git status'}),
+      jsonl(
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'shell',
+            arguments: JSON.stringify({cmd: 'git status'}),
+          },
         },
-      }),
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'exec_command',
+            arguments: JSON.stringify({cmd: 'pnpm test'}),
+          },
+        },
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'view_image',
+            arguments: JSON.stringify({path: 'docs/diagram.png'}),
+          },
+        },
+      ),
     );
 
     expect(parsed.toolEvents).toEqual([
@@ -878,6 +896,17 @@ describe('parseCodexJson', () => {
         rawName: 'shell',
         input: {command: 'git status'},
         command: 'git status',
+      },
+      {
+        kind: 'shell',
+        rawName: 'exec_command',
+        input: {command: 'pnpm test'},
+        command: 'pnpm test',
+      },
+      {
+        kind: 'read_file',
+        rawName: 'view_image',
+        input: {path: 'docs/diagram.png'},
       },
     ]);
   });
