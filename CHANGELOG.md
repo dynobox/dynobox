@@ -8,6 +8,10 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+---
+
+## dynobox@0.22.1 — 2026-12-03
+
 ### `dynobox` (CLI)
 
 - Fix `tool.called('task')` missing Claude Code subagent calls. Claude Code
