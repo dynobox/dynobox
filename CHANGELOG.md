@@ -8,6 +8,14 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+### `dynobox` (CLI)
+
+- Fix `tool.called('task')` missing Claude Code subagent calls. Claude Code
+  2.1.335+ names its subagent tool `Agent` instead of `Task`; both names now map
+  to the `task` tool kind.
+- Map Claude Code's `NotebookEdit` tool to the `edit_file` tool kind, and match
+  its `notebook_path` in tool path assertions.
+
 ---
 
 ## dynobox@0.22.0 — 2026-12-03

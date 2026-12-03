@@ -34,6 +34,7 @@ export function normalizeToolKind(rawName: string): ToolKind {
       return 'write_file';
     case 'Edit':
     case 'MultiEdit':
+    case 'NotebookEdit':
     case 'edit':
     case 'edit_file':
     case 'multi_edit':
@@ -68,7 +69,10 @@ export function normalizeToolKind(rawName: string): ToolKind {
     case 'web_search':
     case 'search_web':
       return 'web_search';
+    // Claude Code calls its subagent tool `Agent` (2.1.335+); older versions
+    // and some init tool lists still say `Task`.
     case 'Task':
+    case 'Agent':
     case 'task':
     case 'invoke_subagent':
     case 'background_task':

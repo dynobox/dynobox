@@ -411,6 +411,34 @@ describe('parseClaudeCodeStreamJson', () => {
     ]);
   });
 
+  it('maps the Agent subagent tool to the task kind', () => {
+    // Claude Code 2.1.335 names its subagent tool `Agent`; older versions
+    // used `Task`. Both must satisfy `tool.called('task')`.
+    const input = {
+      description: 'List files in current directory',
+      subagent_type: 'general-purpose',
+      prompt: 'Run `ls` and report the file names.',
+    };
+    const parsed = parseClaudeCodeStreamJson(
+      jsonl({
+        type: 'assistant',
+        message: {
+          content: [
+            {type: 'tool_use', id: 'toolu_1', name: 'Agent', input},
+            {type: 'tool_use', id: 'toolu_2', name: 'Task', input},
+          ],
+        },
+      }),
+    );
+
+    expect(
+      parsed.toolEvents.map((event) => [event.rawName, event.kind]),
+    ).toEqual([
+      ['Agent', 'task'],
+      ['Task', 'task'],
+    ]);
+  });
+
   it('sets status on post-use hook events', () => {
     const parsed = parseClaudeCodeStreamJson(
       jsonl(
