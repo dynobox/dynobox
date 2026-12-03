@@ -252,6 +252,38 @@ describe('evaluateAssertions', () => {
     expect(contentString.passed).toBe(false);
   });
 
+  it('matches Claude Code NotebookEdit notebook paths', () => {
+    const notebookEvent: ToolEvent = {
+      kind: 'edit_file',
+      rawName: 'NotebookEdit',
+      input: {
+        notebook_path: '/tmp/work/analysis.ipynb',
+        new_source: 'print("README.md")',
+        edit_mode: 'replace',
+      },
+    };
+
+    const notebookPath = evaluateOne(
+      toolAssertion({
+        type: 'tool.called',
+        tool: 'edit_file',
+        path: 'analysis.ipynb',
+      }),
+      [notebookEvent],
+    );
+    const sourceString = evaluateOne(
+      toolAssertion({
+        type: 'tool.called',
+        tool: 'edit_file',
+        path: 'README.md',
+      }),
+      [notebookEvent],
+    );
+
+    expect(notebookPath.passed).toBe(true);
+    expect(sourceString.passed).toBe(false);
+  });
+
   it('evaluates mcp, task, and unknown as kind-only tool assertions', () => {
     const toolEvents: ToolEvent[] = [
       {kind: 'mcp', rawName: 'mcp__github__search', input: {query: 'x'}},

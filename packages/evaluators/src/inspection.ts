@@ -113,6 +113,7 @@ export function pathStringsFromToolInput(value: unknown): string[] {
     'path',
     'file_path',
     'filepath',
+    'notebook_path',
     'file',
     'absolutepath',
     'targetfile',
