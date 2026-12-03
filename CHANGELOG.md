@@ -8,6 +8,10 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+---
+
+## dynobox@0.22.2 — 2026-12-03
+
 ### `dynobox` (CLI)
 
 - Map additional built-in Claude Code and Codex CLI tools to canonical tool
