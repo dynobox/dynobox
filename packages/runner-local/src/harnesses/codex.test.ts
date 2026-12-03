@@ -911,6 +911,89 @@ describe('parseCodexJson', () => {
     ]);
   });
 
+  it('parses Codex collab_tool_call items as task events using item.tool', () => {
+    const spawnItem = {
+      id: 'item_0',
+      type: 'collab_tool_call',
+      tool: 'spawn_agent',
+      sender_thread_id: 'thread-parent',
+      receiver_thread_ids: ['thread-child'],
+      prompt: 'Inspect the failing test.',
+      agents_states: {
+        'thread-child': {status: 'completed', message: 'Found the cause.'},
+      },
+      status: 'completed',
+    };
+    const waitItem = {
+      id: 'item_1',
+      type: 'collab_tool_call',
+      tool: 'wait',
+      sender_thread_id: 'thread-parent',
+      receiver_thread_ids: ['thread-child'],
+      status: 'failed',
+      error: {message: 'Agent timed out'},
+    };
+
+    const parsed = parseCodexJson(
+      jsonl(
+        {type: 'item.completed', item: spawnItem},
+        {type: 'item.completed', item: waitItem},
+      ),
+    );
+
+    expect(parsed.toolEvents).toEqual([
+      {
+        kind: 'task',
+        rawName: 'spawn_agent',
+        input: spawnItem,
+        status: 'success',
+      },
+      {
+        kind: 'task',
+        rawName: 'wait',
+        input: waitItem,
+        status: 'failure',
+        message: 'Agent timed out',
+      },
+    ]);
+  });
+
+  it('does not classify non-shell tools with command or cmd arguments as shell calls', () => {
+    const parsed = parseCodexJson(
+      jsonl(
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'custom_tool',
+            arguments: JSON.stringify({cmd: 'git status'}),
+          },
+        },
+        {
+          type: 'item.completed',
+          item: {
+            type: 'function_call',
+            name: 'another_tool',
+            arguments: JSON.stringify({command: 'pnpm test'}),
+          },
+        },
+      ),
+    );
+
+    expect(parsed.toolEvents).toEqual([
+      {
+        kind: 'unknown',
+        rawName: 'custom_tool',
+        input: {cmd: 'git status'},
+      },
+      {
+        kind: 'unknown',
+        rawName: 'another_tool',
+        input: {command: 'pnpm test'},
+      },
+    ]);
+  });
+
   it('sets status from completed command exit codes', () => {
     const parsed = parseCodexJson(
       jsonl(

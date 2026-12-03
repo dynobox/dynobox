@@ -16,9 +16,10 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
   tools (`task`); Codex `exec_command` (`shell`), `view_image` (`read_file`),
   and V1/V2 multi-agent / `write_stdin` tools (`task`).
 - Parse Claude Code `server_tool_use` and `mcp_tool_use` blocks (and their
-  assistant `*_tool_result` blocks) into tool events, preserve `kind: 'shell'`
-  for Codex `exec_command` calls, and read Antigravity `run_command` `Cwd`
-  inputs in command assertions.
+  assistant `*_tool_result` blocks) into tool events, parse Codex
+  `collab_tool_call` items as `task` events using `item.tool`, limit Codex
+  shell command promotion to known shell calls, and read Antigravity
+  `run_command` `Cwd` inputs in command assertions.
 
 ---
 

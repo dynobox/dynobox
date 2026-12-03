@@ -13,6 +13,7 @@ import {
   textFromContent,
 } from './parsing.js';
 import {runStreamingHarness} from './runStreamingHarness.js';
+import {normalizeToolKind} from './toolEvents.js';
 import type {
   Harness,
   HarnessInput,
@@ -405,18 +406,36 @@ function parseToolEvent(
     );
   }
 
-  const command = parseCommand(candidate);
-  if (command !== undefined) {
+  if (candidate.type === 'collab_tool_call') {
+    const rawName =
+      typeof candidate.tool === 'string' && candidate.tool.length > 0
+        ? candidate.tool
+        : 'collab_tool_call';
     return createToolEvent(
-      parseRawToolName(candidate) ?? 'shell',
-      {command},
+      rawName,
+      parseToolInput(candidate),
       parseStatus(candidate, event),
       parseFailureMessage(candidate, event),
-      'shell',
+      'task',
     );
   }
 
   const rawName = parseRawToolName(candidate);
+  const command = parseCommand(candidate);
+  if (
+    command !== undefined &&
+    (rawName === undefined
+      ? candidate.type === undefined
+      : normalizeToolKind(rawName) === 'shell')
+  ) {
+    return createToolEvent(
+      rawName ?? 'shell',
+      {command},
+      parseStatus(candidate, event),
+      parseFailureMessage(candidate, event),
+    );
+  }
+
   if (rawName === undefined) return undefined;
 
   return createToolEvent(
