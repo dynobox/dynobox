@@ -10,6 +10,21 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ---
 
+## dynobox@0.22.0 — 2026-12-03
+
+### `dynobox` (CLI)
+
+- Add `--upload-transcripts` to `dynobox run` to upload gzip-compressed raw
+  harness transcripts after saving a run (`--save-run`). Requires `--save-run`
+  and cannot be combined with `DYNOBOX_UPLOAD_URL`.
+- Uploads map transcripts to server jobs by explicit `(dynoPath, jobId)` refs,
+  fall back to raw `harnessOutput.stdout` on timed-out or failed jobs, skip
+  ambiguous duplicate job IDs or oversized transcripts (over 50 MiB raw or
+  10 MiB compressed) locally with warnings, and upload concurrently (up to 4 at
+  a time, 60 s per upload) without failing the run.
+
+---
+
 ## @dynobox/run-schema@0.10.0 — 2026-12-01
 
 ### `@dynobox/run-schema`
