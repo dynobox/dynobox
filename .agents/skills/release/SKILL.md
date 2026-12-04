@@ -49,12 +49,13 @@ Use these package names for releases:
 - `dynobox` for `packages/cli`
 - `@dynobox/sdk` for `packages/sdk`
 - `@dynobox/run-schema` for `packages/run-schema`
+- `@dynobox/transcript` for `packages/transcript`
 
 Current package policy:
 
 - Publish `dynobox` and `@dynobox/sdk` to npm.
-- Publish `@dynobox/run-schema` as a restricted GitHub Package using its
-  `publishConfig`.
+- Publish `@dynobox/run-schema` and `@dynobox/transcript` as restricted GitHub
+  Packages using their `publishConfig`.
 - Keep `@dynobox/runner-local` and `@dynobox/evaluators` private.
 - The `dynobox` CLI bundles private runtime workspace packages instead of
   exposing them as public npm dependencies.

@@ -156,6 +156,9 @@ Release steps:
 Do not commit `packages/run-schema/dist`; it is built locally and included in
 the package tarball via the package's `files` list.
 
+Release `@dynobox/transcript` (`packages/transcript`) the same way. It has the
+same `publishConfig`.
+
 ## Dry-run
 
 To verify what will be published without actually publishing:

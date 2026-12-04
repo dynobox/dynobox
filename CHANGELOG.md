@@ -8,12 +8,25 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+---
+
+## dynobox@0.23.0 — 2026-12-04
+
 ### `dynobox` (CLI)
 
 - `--upload-transcripts` now writes a `{"type":"dynobox.turn","turn":N,"prompt":"..."}`
   line before each turn of an uploaded transcript, so the dashboard can show
   the prompts that most harnesses leave out of their output. Assertions and
   `--debug` logs are unchanged.
+
+---
+
+## @dynobox/transcript@0.1.0 — 2026-12-04
+
+### `@dynobox/transcript`
+
+- First release. `parseTranscript(harness, raw)` turns the raw output of Claude
+  Code, Codex, Cursor, OpenCode, Pi, and Antigravity into one event model.
 
 ---
 
