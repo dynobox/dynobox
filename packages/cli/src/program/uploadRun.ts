@@ -30,10 +30,10 @@ import type {
   LocalRunnerJob,
   LocalRunnerResult,
   ToolEvent,
+  TurnTranscript,
 } from '@dynobox/runner-local';
 import type {TextMatcher} from '@dynobox/sdk';
 import type {IrAssertion} from '@dynobox/sdk/ir';
-import {withTurnMarkers} from '@dynobox/transcript';
 
 import {assertionByIdForJobs} from '../jobs.js';
 import {
@@ -1092,6 +1092,20 @@ async function uploadJobTranscripts(input: {
       ? `Uploaded ${uploaded} ${noun}.\n`
       : `Uploaded ${uploaded} of ${candidates.length} ${noun}.\n`,
   );
+}
+
+function withTurnMarkers(turns: readonly TurnTranscript[]): string {
+  return turns
+    .map((turn, index) => {
+      const marker = JSON.stringify({
+        type: 'dynobox.turn',
+        turn: index + 1,
+        prompt: turn.prompt,
+      });
+      const output = turn.transcript.replace(/\r?\n$/, '');
+      return output === '' ? `${marker}\n` : `${marker}\n${output}\n`;
+    })
+    .join('');
 }
 
 /**

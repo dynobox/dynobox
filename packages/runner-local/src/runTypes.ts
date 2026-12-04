@@ -5,7 +5,6 @@ import type {
 } from '@dynobox/evaluators';
 import type {HarnessId, PermissionMode} from '@dynobox/sdk';
 import type {IrScenario, McpCallRecord, McpMockFailure} from '@dynobox/sdk/ir';
-import type {TurnTranscript} from '@dynobox/transcript';
 
 import type {ConversationTurn} from './conversation.js';
 import type {
@@ -145,6 +144,11 @@ export type LocalMcpSummary = {
 };
 
 /** Structured result returned by `runJob` for rendering and summaries. */
+export type TurnTranscript = {
+  prompt: string;
+  transcript: string;
+};
+
 export type LocalRunnerResult = {
   jobId: string;
   scenarioId: string;

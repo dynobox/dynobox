@@ -14,9 +14,6 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
   line before each turn of an uploaded transcript, so the dashboard can show
   the prompts that most harnesses leave out of their output. Assertions and
   `--debug` logs are unchanged.
-- Tool-kind mapping moved to the internal `@dynobox/transcript` package, so
-  assertions and the dashboard's transcript view classify tools the same way.
-  No mapping changed.
 
 ---
 

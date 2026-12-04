@@ -1,5 +1,4 @@
-import {normalizeToolKind} from '@dynobox/transcript';
-
+import {normalizeToolKind} from './toolEvents.js';
 import type {ShellToolEvent, ToolEvent} from './types.js';
 
 export type JsonObject = Record<string, unknown>;

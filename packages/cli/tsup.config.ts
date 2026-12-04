@@ -17,7 +17,6 @@ export default defineConfig({
     '@dynobox/runner-local',
     '@dynobox/evaluators',
     '@dynobox/run-schema',
-    '@dynobox/transcript',
   ],
   platform: 'node',
   splitting: false,

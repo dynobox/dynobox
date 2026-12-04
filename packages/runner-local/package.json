@@ -22,7 +22,6 @@
     "@agentclientprotocol/sdk": "2.4.0",
     "@dynobox/evaluators": "workspace:*",
     "@dynobox/sdk": "workspace:*",
-    "@dynobox/transcript": "workspace:*",
     "@modelcontextprotocol/sdk": "1.30.0",
     "execa": "^9.6.1",
     "jsonc-parser": "3.3.1",

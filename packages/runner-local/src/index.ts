@@ -9,7 +9,6 @@ import {
 } from '@dynobox/evaluators';
 import {DynoboxConfigError} from '@dynobox/sdk/compiler';
 import type {McpObservation} from '@dynobox/sdk/ir';
-import type {TurnTranscript} from '@dynobox/transcript';
 import {execa} from 'execa';
 
 import {type CliMockController, startCliMockController} from './cliMocks.js';
@@ -65,6 +64,7 @@ import type {
   LocalRunnerResult,
   RunJobOptions,
   RunJobProgressEvent,
+  TurnTranscript,
 } from './runTypes.js';
 import type {SetupResult} from './setup.js';
 import {runScenarioFixtures, runScenarioSetup} from './setup.js';
@@ -113,6 +113,7 @@ export type {
   LocalRunnerWarning,
   RunJobOptions,
   RunJobProgressEvent,
+  TurnTranscript,
 } from './runTypes.js';
 export type {
   RunFixturesOptions,
