@@ -114,15 +114,15 @@ class CursorParser {
     return this.#builder.finish();
   }
 
-  #turn(): TranscriptTurn {
+  #turn(line: number): TranscriptTurn {
     if (this.#hasTurn) return this.#builder.turn;
     this.#hasTurn = true;
-    return this.#builder.startTurn();
+    return this.#builder.startTurn({line});
   }
 
   /** Add an event. Any event ends open thinking and assistant text. */
   #add<E extends NewTranscriptEvent>(event: E): E & {id: string} {
-    this.#turn();
+    this.#turn(event.line);
     this.#thinking = undefined;
     this.#assistant = undefined;
     return this.#builder.add(event);
@@ -133,9 +133,9 @@ class CursorParser {
     const previous = this.#hasTurn ? this.#builder.turn.sessionId : undefined;
     let turn: TranscriptTurn;
     if (this.#hasTurn && (this.#turnClosed || this.#initSeen)) {
-      turn = this.#builder.startTurn();
+      turn = this.#builder.startTurn({line: context.line});
     } else {
-      turn = this.#turn();
+      turn = this.#turn(context.line);
     }
     this.#turnClosed = false;
     this.#initSeen = true;
@@ -146,9 +146,11 @@ class CursorParser {
       this.#builder.setModel(model);
     }
     const cwd = asString(value.cwd);
+    this.#builder.setSession({cwd});
     this.#add({
       ...context,
       type: 'notice',
+      routine: true,
       text: [
         sessionId !== undefined && sessionId === previous
           ? 'Session resumed'
@@ -227,7 +229,7 @@ class CursorParser {
       };
       const fileChanges = fileChangesFor(tool, undefined);
       if (fileChanges !== undefined) call.fileChanges = fileChanges;
-      this.#turn();
+      this.#turn(context.line);
       event = this.#builder.startTool(call);
     }
     if (!completed) return;
@@ -265,7 +267,11 @@ class CursorParser {
     const queryType = asString(value.query_type);
     // The askQuestion tool call that follows carries the question and answer.
     if (queryType === 'askQuestionInteractionQuery') return;
+    // Cursor asks before some tools (web fetch) and the run approves them.
+    // Only a refusal says something the tool call does not.
+    if (value.subtype === 'request') return;
     const response = isRecord(value.response) ? value.response : {};
+    if (isApproved(response)) return;
     const reason = findString(response, 'reason');
     this.#add({
       ...context,
@@ -277,7 +283,7 @@ class CursorParser {
   }
 
   #result(context: Context, value: JsonObject): void {
-    const turn = this.#turn();
+    const turn = this.#turn(context.line);
     const isError = value.is_error === true || value.subtype === 'error';
     turn.status = isError ? 'error' : 'success';
     const durationMs = asNumber(value.duration_ms);
@@ -462,7 +468,17 @@ function shellOutput(result: JsonObject): string | undefined {
     .join('\n');
 }
 
+/** `{id, webFetchRequestResponse: {approved: {}}}`: the run said yes. */
+function isApproved(response: JsonObject): boolean {
+  return Object.values(response).some(
+    (answer) => isRecord(answer) && answer.approved !== undefined,
+  );
+}
+
 function successOutput(success: JsonObject): string | undefined {
+  // Web fetch: `{url, markdown}`.
+  const markdown = asString(success.markdown);
+  if (markdown !== undefined) return markdown;
   const content = success.content;
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {

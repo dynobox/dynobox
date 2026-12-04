@@ -87,7 +87,7 @@ class PiParser {
     if (SKIPPED_EVENTS.has(type)) return;
     switch (type) {
       case 'session':
-        return this.#session(value);
+        return this.#session(line, value);
       case 'agent_settled':
         return this.#settled(line, value);
       case 'message_start':
@@ -114,11 +114,14 @@ class PiParser {
     return this.#builder.finish();
   }
 
-  #session(value: JsonObject): void {
+  #session(line: number, value: JsonObject): void {
     this.#flushStreaming();
     this.#endTurn();
     const sessionId = asString(value.id);
-    this.#builder.startTurn(sessionId === undefined ? {} : {sessionId});
+    this.#builder.startTurn(
+      sessionId === undefined ? {line} : {line, sessionId},
+    );
+    this.#builder.setSession({cwd: asString(value.cwd)});
   }
 
   #settled(line: number, value: JsonObject): void {

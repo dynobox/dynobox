@@ -2334,6 +2334,12 @@ describe('runJob conversations', () => {
       finalMessage: 'turn 3',
       transcript: 'turn 1\nturn 2\nturn 3',
     });
+    // Uploads pair each turn's own output with the prompt that started it.
+    expect(result.transcriptTurns).toEqual([
+      {prompt: 'Run pnpm test.', transcript: 'turn 1'},
+      {prompt: 'UUID keys.', transcript: 'turn 2'},
+      {prompt: 'Yes, add the index.', transcript: 'turn 3'},
+    ]);
     // Wall time of the whole conversation, not only the agent turns.
     expect(result.harnessResult?.durationMs).toBe(
       result.harnessOutput?.durationMs,
@@ -2555,6 +2561,9 @@ describe('runJob conversations', () => {
     expect(agent.inputs).toHaveLength(1);
     expect(agent.inputs[0]!.session).toBeUndefined();
     expect(result.turns).toBeUndefined();
+    expect(result.transcriptTurns).toEqual([
+      {prompt: 'Run pnpm test.', transcript: 'turn 1'},
+    ]);
   });
 });
 

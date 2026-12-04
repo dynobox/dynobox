@@ -72,13 +72,13 @@ class CodexParser {
     const {line, value} = entry;
     switch (value.type) {
       case 'thread.started':
-        this.#startTurn(asString(value.thread_id));
+        this.#startTurn(line, asString(value.thread_id));
         return;
       case 'turn.started':
         // `codex exec` runs one turn per `thread.started`. Another turn
         // without a new `thread.started` still gets its own turn.
         if (this.#turnStarted || this.#turnDone) {
-          this.#startTurn(this.#builder.turn.sessionId);
+          this.#startTurn(line, this.#builder.turn.sessionId);
         }
         this.#turnStarted = true;
         return;
@@ -111,8 +111,10 @@ class CodexParser {
     return this.#builder.finish();
   }
 
-  #startTurn(sessionId: string | undefined): void {
-    this.#builder.startTurn(sessionId === undefined ? {} : {sessionId});
+  #startTurn(line: number, sessionId: string | undefined): void {
+    this.#builder.startTurn(
+      sessionId === undefined ? {line} : {line, sessionId},
+    );
     this.#items = new Map();
     this.#turnStarted = false;
     this.#turnDone = false;

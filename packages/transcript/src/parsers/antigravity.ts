@@ -113,9 +113,11 @@ class AntigravityParser {
       this.#stepUsage = undefined;
       this.#stepSeconds = undefined;
       this.#builder.startTurn({
+        line,
         ...(sessionId === undefined ? {} : {sessionId}),
         ...(model === undefined ? {} : {model}),
       });
+      this.#builder.setSession({cwd: asString(init.cwd)});
       return;
     }
     if (value.event === 'result' && isRecord(value.result))
@@ -309,21 +311,21 @@ class AntigravityParser {
       this.#open = undefined;
       this.#model = undefined;
       this.#models = new Set();
-      this.#builder.startTurn();
+      this.#builder.startTurn({line});
       return;
     }
     if (typeof result.sessionId === 'string')
-      return this.#acpSession(result, result.sessionId);
+      return this.#acpSession(line, result, result.sessionId);
     if (typeof result.stopReason === 'string')
       return this.#acpPromptEnd(line, result, result.stopReason);
     // `{}` acknowledges `session/set_model` and similar requests.
     if (Object.keys(result).length > 0) this.#builder.raw(line, message);
   }
 
-  #acpSession(result: JsonObject, sessionId: string): void {
+  #acpSession(line: number, result: JsonObject, sessionId: string): void {
     const turn = this.#builder.turn;
     if (turn.sessionId !== undefined && turn.sessionId !== sessionId)
-      this.#builder.startTurn({sessionId});
+      this.#builder.startTurn({line, sessionId});
     else turn.sessionId = sessionId;
     const models = isRecord(result.models) ? result.models : {};
     for (const model of asArray(models.availableModels))
@@ -359,7 +361,9 @@ class AntigravityParser {
     const kind = asString(update.sessionUpdate) ?? '';
     if (kind === 'config_option_update') this.#acpConfig(update.configOptions);
     if (SILENT_UPDATES.has(kind)) return;
-    const chunk = ACP_CHUNKS[kind];
+    const chunk = Object.hasOwn(ACP_CHUNKS, kind)
+      ? ACP_CHUNKS[kind]
+      : undefined;
     if (chunk !== undefined) {
       const content = isRecord(update.content) ? update.content : {};
       const text = asString(content.text);
@@ -472,7 +476,10 @@ class AntigravityParser {
     const promoted = promoteToolFields(call.name, call.input);
     const extra: Partial<NewToolCall> = {};
     if (promoted.kind === 'unknown' && acpUpdate !== undefined) {
-      const kind = ACP_KINDS[asString(acpUpdate.kind) ?? ''];
+      const acpKind = asString(acpUpdate.kind) ?? '';
+      const kind = Object.hasOwn(ACP_KINDS, acpKind)
+        ? ACP_KINDS[acpKind]
+        : undefined;
       if (kind !== undefined) extra.kind = kind;
     }
     const path =

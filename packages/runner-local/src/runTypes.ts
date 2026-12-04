@@ -5,6 +5,7 @@ import type {
 } from '@dynobox/evaluators';
 import type {HarnessId, PermissionMode} from '@dynobox/sdk';
 import type {IrScenario, McpCallRecord, McpMockFailure} from '@dynobox/sdk/ir';
+import type {TurnTranscript} from '@dynobox/transcript';
 
 import type {ConversationTurn} from './conversation.js';
 import type {
@@ -172,6 +173,12 @@ export type LocalRunnerResult = {
    * `user`. A turn whose harness run throws is not included.
    */
   turns?: ConversationTurn[];
+  /**
+   * Each harness invocation's prompt and raw output, in order. Uploaded
+   * transcripts carry these as turn markers, since most harnesses do not echo
+   * the prompt. Assertions and debug logs use `harnessResult` instead.
+   */
+  transcriptTurns?: TurnTranscript[];
   artifacts: LocalArtifact[];
   assertionResults: AssertionResult[];
   /** Whether post-harness verification produced a lifecycle failure. */

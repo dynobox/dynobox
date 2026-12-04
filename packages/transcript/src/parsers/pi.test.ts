@@ -63,6 +63,7 @@ describe('parsePi', () => {
 
     it('starts a turn at each session header of the resumed session', () => {
       expect(transcript.model).toBe('claude-haiku-5-5');
+      expect(transcript.cwd).toBe('/tmp/dynobox-job');
       expect(transcript.turns).toHaveLength(2);
       for (const turn of transcript.turns) {
         expect(turn).toMatchObject({

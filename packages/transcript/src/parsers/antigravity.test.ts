@@ -74,6 +74,7 @@ describe('parseAntigravity', () => {
 
     it('starts a turn at each init of the resumed conversation', () => {
       expect(transcript.model).toBe('gemini-4-hydrogen-low');
+      expect(transcript.cwd).toBe('/tmp/dynobox-job');
       expect(transcript.turns).toHaveLength(2);
       for (const turn of transcript.turns)
         expect(turn).toMatchObject({

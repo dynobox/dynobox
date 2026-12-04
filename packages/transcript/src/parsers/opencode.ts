@@ -94,7 +94,7 @@ class OpencodeParser {
     const {line, value} = entry;
     const part = isRecord(value.part) ? value.part : undefined;
     const sessionId = asString(value.sessionID) ?? asString(part?.sessionID);
-    if (!this.#started || this.#turnEnded) this.#startTurn(sessionId);
+    if (!this.#started || this.#turnEnded) this.#startTurn(line, sessionId);
     const turn = this.#builder.turn;
     if (turn.sessionId === undefined && sessionId !== undefined) {
       turn.sessionId = sessionId;
@@ -122,8 +122,10 @@ class OpencodeParser {
     return this.#builder.finish();
   }
 
-  #startTurn(sessionId: string | undefined): void {
-    this.#builder.startTurn(sessionId === undefined ? {} : {sessionId});
+  #startTurn(line: number, sessionId: string | undefined): void {
+    this.#builder.startTurn(
+      sessionId === undefined ? {line} : {line, sessionId},
+    );
     this.#started = true;
     this.#turnEnded = false;
     this.#parts = new Map();

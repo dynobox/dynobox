@@ -9,6 +9,7 @@ import {
 } from '@dynobox/evaluators';
 import {DynoboxConfigError} from '@dynobox/sdk/compiler';
 import type {McpObservation} from '@dynobox/sdk/ir';
+import type {TurnTranscript} from '@dynobox/transcript';
 import {execa} from 'execa';
 
 import {type CliMockController, startCliMockController} from './cliMocks.js';
@@ -384,6 +385,8 @@ export async function runJob(
   let mcpReady = false;
   let mcpToolEvents: ToolEvent[] | undefined;
   const turns: ConversationTurn[] = [];
+  // Every invocation's prompt and output, for transcript uploads.
+  const transcriptTurns: TurnTranscript[] = [];
   const mcpDiagnostics: string[] = [];
   const mcpFailures = new Set<LocalMcpSummary['failures'][number]>();
   const recordMcpError = (error: unknown): string => {
@@ -464,6 +467,7 @@ export async function runJob(
       mcpFailures.add('cleanup_failed');
   }
   if (job.scenario.user !== undefined) result.turns = turns;
+  if (transcriptTurns.length > 0) result.transcriptTurns = transcriptTurns;
   if (usesMcp) {
     result.mcp = {
       ready: mcpObservation?.ready ?? false,
@@ -535,6 +539,14 @@ export async function runJob(
     let liveToolCount = 0;
     const turnOutputs: HarnessRunOutput[] = [];
     const turnResults: HarnessResult[] = [];
+    // The prompt of a turn whose harness run has not returned yet.
+    let pendingPrompt: string | undefined;
+    // Upload the transcript extraction kept, as the joined transcript does.
+    const useExtractedTranscript = (extracted: HarnessResult) => {
+      const last = transcriptTurns.at(-1);
+      if (last !== undefined && extracted.transcript !== '')
+        last.transcript = extracted.transcript;
+    };
     let extractionError: unknown;
     // Without MCP the deadline still covers every turn and user reply.
     const remainingTime = () => {
@@ -625,6 +637,7 @@ export async function runJob(
             turn: turns.length + 1,
             prompt,
           });
+        pendingPrompt = prompt;
         const turn = await runTurn({
           ...harnessInput,
           prompt,
@@ -633,6 +646,8 @@ export async function runJob(
             : {session: resumeId === undefined ? {} : {resumeId}}),
         });
         turnOutputs.push(turn.output);
+        transcriptTurns.push({prompt, transcript: turn.output.stdout});
+        pendingPrompt = undefined;
         // execa resolves when cancelled; stop before extraction or a persona run.
         options.signal?.throwIfAborted();
         if (turn.output.timedOut === true) {
@@ -643,6 +658,7 @@ export async function runJob(
             if (turn.toolEvents !== undefined)
               partialResult = {...partialResult, toolEvents: turn.toolEvents};
             turnResults.push(partialResult);
+            useExtractedTranscript(partialResult);
           } catch {
             // A timed-out process can leave truncated output; keep raw logs and
             // report the timeout rather than a parse failure.
@@ -669,6 +685,7 @@ export async function runJob(
         if (turn.toolEvents !== undefined)
           turnResult = {...turnResult, toolEvents: turn.toolEvents};
         turnResults.push(turnResult);
+        useExtractedTranscript(turnResult);
         if (user === undefined) break;
         turns.push({
           prompt,
@@ -720,6 +737,16 @@ export async function runJob(
         };
     } catch (error) {
       options.signal?.throwIfAborted();
+      // A failed MCP run still returns the output of the turn that failed.
+      if (
+        error instanceof McpHarnessError &&
+        error.output !== undefined &&
+        pendingPrompt !== undefined
+      )
+        transcriptTurns.push({
+          prompt: pendingPrompt,
+          transcript: error.output.stdout,
+        });
       const mcpMessage =
         usesMcp && !(error instanceof ConversationError)
           ? recordMcpError(error)

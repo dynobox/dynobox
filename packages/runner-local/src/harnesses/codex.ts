@@ -1,6 +1,7 @@
 import {realpathSync} from 'node:fs';
 
 import type {PermissionMode} from '@dynobox/sdk';
+import {normalizeToolKind} from '@dynobox/transcript';
 
 import {prepareMcpHarness} from '../mcpMocks/resolveExecutable.js';
 import {
@@ -13,7 +14,6 @@ import {
   textFromContent,
 } from './parsing.js';
 import {runStreamingHarness} from './runStreamingHarness.js';
-import {normalizeToolKind} from './toolEvents.js';
 import type {
   Harness,
   HarnessInput,

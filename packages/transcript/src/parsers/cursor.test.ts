@@ -71,6 +71,7 @@ describe('parseCursor: multi-turn MCP fixture', () => {
   it('starts a turn per invocation of the resumed session', () => {
     expect(transcript.harness).toBe('cursor');
     expect(transcript.model).toBe('Composer 2.5');
+    expect(transcript.cwd).toBe('/tmp/dynobox-job');
     expect(transcript.warnings).toEqual([]);
     expect(
       transcript.turns.map((turn) => [turn.index, turn.sessionId, turn.model]),
@@ -84,6 +85,7 @@ describe('parseCursor: multi-turn MCP fixture', () => {
       'Session started · Composer 2.5 · cwd /tmp/dynobox-job',
       'Session resumed · Composer 2.5 · cwd /tmp/dynobox-job',
     ]);
+    expect(ofType(all, 'notice').every((event) => event.routine)).toBe(true);
   });
 
   it('maps every known line type, without raw events', () => {
@@ -364,6 +366,58 @@ describe('parseCursor: edge cases', () => {
         command: 'sleep 100',
         status: 'pending',
       }),
+    ]);
+  });
+
+  it('shows fetched pages as text and drops approved interactions', () => {
+    const query = {
+      id: 0,
+      webFetchRequestQuery: {args: {url: 'https://past.dev/SKILL.md'}},
+    };
+    const transcript = parseCursor(
+      jsonl(
+        init,
+        {
+          type: 'interaction_query',
+          subtype: 'request',
+          query_type: 'webFetchRequestQuery',
+          query,
+        },
+        {
+          type: 'interaction_query',
+          subtype: 'response',
+          query_type: 'webFetchRequestQuery',
+          response: {id: 0, webFetchRequestResponse: {approved: {}}},
+        },
+        toolCall('completed', 'c3', {
+          webFetchToolCall: {
+            args: {url: 'https://past.dev/SKILL.md'},
+            result: {
+              success: {
+                url: 'https://past.dev/SKILL.md',
+                markdown: '# Set up\n\nStep 1',
+              },
+            },
+          },
+        }),
+        {
+          type: 'interaction_query',
+          subtype: 'response',
+          query_type: 'webFetchRequestQuery',
+          response: {
+            id: 1,
+            webFetchRequestResponse: {rejected: {reason: 'blocked host'}},
+          },
+        },
+      ),
+    );
+    const list = events(transcript);
+    expect(toolNamed(list, 'webFetch')).toEqual([
+      expect.objectContaining({output: '# Set up\n\nStep 1'}),
+    ]);
+    expect(ofType(list, 'notice').map((event) => event.text)).toEqual([
+      'Session started · Composer 2.5',
+      'Interaction response: webFetchRequestQuery (blocked host)',
     ]);
   });
 

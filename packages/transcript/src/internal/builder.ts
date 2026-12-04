@@ -20,6 +20,8 @@ export type NewToolCall = Omit<ToolCallEvent, 'id' | 'type' | 'kind'> & {
   kind?: TranscriptToolKind;
 };
 
+export const turnLines = new WeakMap<TranscriptTurn, number>();
+
 /**
  * Accumulates turns and events for one parse. Parsers call `startTurn` when
  * the stream shows a new invocation (multi-turn transcripts are the turns'
@@ -37,11 +39,14 @@ export class TranscriptBuilder {
   }
 
   /** Begin a new turn. Later events go to it. */
-  startTurn(init: {sessionId?: string; model?: string} = {}): TranscriptTurn {
+  startTurn(
+    init: {sessionId?: string; model?: string; line?: number} = {},
+  ): TranscriptTurn {
     const turn: TranscriptTurn = {
       index: this.#transcript.turns.length,
       events: [],
     };
+    if (init.line !== undefined) turnLines.set(turn, init.line);
     if (init.sessionId !== undefined) turn.sessionId = init.sessionId;
     if (init.model !== undefined) {
       turn.model = init.model;
@@ -68,6 +73,17 @@ export class TranscriptBuilder {
 
   setModel(model: string): void {
     this.#transcript.model ??= model;
+  }
+
+  /** Where the session runs, and on which version. First report wins. */
+  setSession(session: {
+    cwd?: string | undefined;
+    harnessVersion?: string | undefined;
+  }): void {
+    const {cwd, harnessVersion} = session;
+    if (cwd !== undefined) this.#transcript.cwd ??= cwd;
+    if (harnessVersion !== undefined)
+      this.#transcript.harnessVersion ??= harnessVersion;
   }
 
   add<E extends NewTranscriptEvent>(event: E): E & {id: string} {

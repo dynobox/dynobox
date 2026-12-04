@@ -91,6 +91,13 @@ describe('parseClaudeCode: multi-turn MCP fixture', () => {
     ]);
   });
 
+  it('reports the directory and version the session started with', () => {
+    expect(transcript).toMatchObject({
+      cwd: '/tmp/dynobox-job',
+      harnessVersion: '2.1.335',
+    });
+  });
+
   it('maps every known line type, without raw events', () => {
     expect(ofType(all, 'raw')).toEqual([]);
     // The stream does not echo the prompt.
@@ -320,6 +327,20 @@ describe('parseClaudeCode: edge cases', () => {
     expect(parseClaudeCode('').turns).toEqual([]);
   });
 
+  it('does not treat Object.prototype keys as tool kind overrides', () => {
+    const transcript = parseClaudeCode(
+      jsonl({
+        type: 'assistant',
+        message: {
+          content: [
+            {type: 'tool_use', id: 'c1', name: 'constructor', input: {}},
+          ],
+        },
+      }),
+    );
+    expect(tool(events(transcript), 'c1').kind).toBe('unknown');
+  });
+
   it('keeps unknown lines and subtypes as raw events', () => {
     const transcript = parseClaudeCode(
       jsonl(
@@ -505,16 +526,19 @@ describe('parseClaudeCode: edge cases', () => {
         init,
         {type: 'system', subtype: 'thinking_tokens', estimated_tokens: 50},
         {type: 'stream_event', event: {type: 'content_block_delta'}},
-        {
+        ...['allowed', 'allowed_warning', 'rejected'].map((status) => ({
           type: 'rate_limit_event',
-          rate_limit_info: {status: 'rejected', rateLimitType: 'five_hour'},
-        },
+          rate_limit_info: {status, rateLimitType: 'five_hour'},
+        })),
       ),
     );
-    expect(ofType(events(transcript), 'notice').map((e) => e.text)).toEqual([
-      'Hook SessionStart:startup error (exit 1): boom',
-      'Session started · m',
-      'Rate limit (five_hour): rejected',
+    expect(
+      ofType(events(transcript), 'notice').map((e) => [e.text, e.routine]),
+    ).toEqual([
+      ['Hook SessionStart:startup error (exit 1): boom', undefined],
+      ['Session started · m', true],
+      ['Rate limit (five_hour): allowed_warning', true],
+      ['Rate limit (five_hour): rejected', undefined],
     ]);
     expect(transcript.turns).toHaveLength(1);
     expect(transcript.turns[0]?.sessionId).toBe('s1');

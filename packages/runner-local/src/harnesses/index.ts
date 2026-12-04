@@ -11,7 +11,6 @@ export type {OpenCodeHarnessOptions} from './opencode.js';
 export {OpenCodeHarness} from './opencode.js';
 export type {PiHarnessOptions} from './pi.js';
 export {PiHarness} from './pi.js';
-export {normalizeToolKind} from './toolEvents.js';
 export type {
   Harness,
   HarnessInput,
@@ -21,3 +20,4 @@ export type {
   ToolEvent,
   ToolKind,
 } from './types.js';
+export {normalizeToolKind} from '@dynobox/transcript';

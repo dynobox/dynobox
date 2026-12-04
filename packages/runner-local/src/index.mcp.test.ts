@@ -140,6 +140,36 @@ describe('MCP runner lifecycle', () => {
     expect(result.assertionResults).toEqual([]);
   });
 
+  it('keeps the failed turn output for transcript uploads', async () => {
+    const {job, options, harness} = await fixture(
+      'negative',
+      {assertions: [scenario().assertions[1]!]},
+      'antigravity',
+    );
+    vi.spyOn(harness, 'prepareMcp').mockResolvedValue({
+      run: async () => {
+        throw new McpHarnessError(
+          'execution_failed',
+          'Antigravity exited early.',
+          {
+            exitCode: 1,
+            stdout: '{"event":"result","result":{"status":"ERROR"}}\n',
+            stderr: '',
+            durationMs: 5,
+          },
+        );
+      },
+    });
+    const result = await runJob(job, options);
+    expect(result.status).toBe('harness_failed');
+    expect(result.transcriptTurns).toEqual([
+      {
+        prompt: job.scenario.prompt,
+        transcript: '{"event":"result","result":{"status":"ERROR"}}\n',
+      },
+    ]);
+  });
+
   it.each(['call', 'negative', 'no-discovery'] as const)(
     'runs experimental Pi lifecycle: %s',
     async (mode) => {

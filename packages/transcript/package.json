@@ -22,7 +22,7 @@
   "scripts": {
     "build": "tsup src/index.ts --format esm --splitting false --clean && tsc -p tsconfig.build.json --emitDeclarationOnly --declaration",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "pnpm run build && vitest run"
   },
   "author": "dynobox (https://dynobox.xyz)",
   "files": [

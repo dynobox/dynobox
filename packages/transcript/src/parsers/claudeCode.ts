@@ -103,17 +103,19 @@ class ClaudeCodeParser {
   }
 
   /** The current turn, opening one when a new invocation has begun. */
-  #turn(sessionId?: string): TranscriptTurn {
+  #turn(line: number, sessionId?: string): TranscriptTurn {
     if (this.#hasTurn && !this.#startNext) return this.#builder.turn;
     this.#hasTurn = true;
     this.#turnClosed = false;
     this.#initSeen = false;
     this.#startNext = false;
-    return this.#builder.startTurn(sessionId === undefined ? {} : {sessionId});
+    return this.#builder.startTurn(
+      sessionId === undefined ? {line} : {line, sessionId},
+    );
   }
 
   #add<E extends NewTranscriptEvent>(event: E): void {
-    this.#turn();
+    this.#turn(event.line);
     this.#builder.add(event);
   }
 
@@ -166,15 +168,20 @@ class ClaudeCodeParser {
     }
   }
 
-  #notice(context: Context, text: string): void {
-    this.#add({...context, type: 'notice', text});
+  #notice(context: Context, text: string, routine = false): void {
+    this.#add({
+      ...context,
+      type: 'notice',
+      text,
+      ...(routine ? {routine} : {}),
+    });
   }
 
   #init(context: Context, value: JsonObject): void {
     this.#beginInvocation();
     const sessionId = asString(value.session_id);
     const previous = this.#hasTurn ? this.#builder.turn.sessionId : undefined;
-    const turn = this.#turn(sessionId);
+    const turn = this.#turn(context.line, sessionId);
     if (sessionId !== undefined) turn.sessionId = sessionId;
     const model = asString(value.model);
     if (model !== undefined) {
@@ -185,6 +192,7 @@ class ClaudeCodeParser {
 
     const version = asString(value.claude_code_version);
     const cwd = asString(value.cwd);
+    this.#builder.setSession({cwd, harnessVersion: version});
     // Servers that are pending or need auth are the host's, not the run's.
     const servers = asArray(value.mcp_servers)
       .filter(isRecord)
@@ -209,6 +217,7 @@ class ClaudeCodeParser {
         ],
         ' · ',
       ),
+      true,
     );
   }
 
@@ -307,6 +316,8 @@ class ClaudeCodeParser {
       context,
       `Rate limit${kind === undefined ? '' : ` (${kind})`}: ${status ?? 'unknown'}` +
         (resetsAt === undefined ? '' : `, resets ${isoFromSeconds(resetsAt)}`),
+      // `allowed_warning`: close to the limit, and the request still ran.
+      status?.startsWith('allowed'),
     );
   }
 
@@ -399,12 +410,14 @@ class ClaudeCodeParser {
       status: 'pending',
       ...(callId === undefined ? {} : {callId}),
     };
-    const kind = KIND_OVERRIDES[name];
+    const kind = Object.hasOwn(KIND_OVERRIDES, name)
+      ? KIND_OVERRIDES[name]
+      : undefined;
     if (kind !== undefined) call.kind = kind;
     const fileChanges = fileChangesFromInput(name, input);
     if (fileChanges !== undefined) call.fileChanges = fileChanges;
 
-    this.#turn();
+    this.#turn(context.line);
     this.#builder.startTool(call);
     const started = timeOf(context.timestamp);
     if (callId !== undefined && started !== undefined) {
@@ -512,7 +525,7 @@ class ClaudeCodeParser {
   }
 
   #result(context: Context, value: JsonObject): void {
-    const turn = this.#turn(asString(value.session_id));
+    const turn = this.#turn(context.line, asString(value.session_id));
     const isError =
       value.is_error === true ||
       (typeof value.subtype === 'string' && value.subtype.startsWith('error'));

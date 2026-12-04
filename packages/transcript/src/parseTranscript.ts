@@ -5,6 +5,7 @@ import {parseCursor} from './parsers/cursor.js';
 import {parseGeneric} from './parsers/generic.js';
 import {parseOpencode} from './parsers/opencode.js';
 import {parsePi} from './parsers/pi.js';
+import {attachTurnPrompts, extractTurnMarkers} from './turnMarkers.js';
 import type {
   Transcript,
   TranscriptHarnessId,
@@ -28,9 +29,15 @@ export function isTranscriptHarnessId(
 
 /**
  * Parse a job's raw transcript. Never throws: unknown harnesses and lines a
- * parser does not understand come back as `raw` events.
+ * parser does not understand come back as `raw` events. Turn markers the CLI
+ * wrote (see `withTurnMarkers`) become each turn's prompt.
  */
 export function parseTranscript(harness: string, raw: string): Transcript {
+  const {text, markers} = extractTurnMarkers(raw);
+  return attachTurnPrompts(parseHarnessOutput(harness, text), markers);
+}
+
+function parseHarnessOutput(harness: string, raw: string): Transcript {
   if (!isTranscriptHarnessId(harness)) return parseGeneric(harness, raw);
   try {
     return PARSERS[harness](raw);

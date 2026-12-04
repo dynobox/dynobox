@@ -40,6 +40,10 @@ export type Transcript = {
   harness: string;
   /** Model reported by the stream, when it reports one. */
   model?: string;
+  /** Directory the session started in, when the stream reports it. */
+  cwd?: string;
+  /** Version of the harness CLI, when the stream reports it. */
+  harnessVersion?: string;
   /** One entry per agent invocation. Multi-turn runs resume the session. */
   turns: TranscriptTurn[];
   /** Problems met while parsing. Parsing never throws. */
@@ -178,6 +182,8 @@ export type ErrorEvent = TranscriptEventBase & {
 export type NoticeEvent = TranscriptEventBase & {
   type: 'notice';
   text: string;
+  /** Status the harness's own UI does not print, such as a session start. */
+  routine?: true;
 };
 
 /** A line no parser rule understood. Renderers show it as raw JSON/text. */

@@ -8,6 +8,16 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+### `dynobox` (CLI)
+
+- `--upload-transcripts` now writes a `{"type":"dynobox.turn","turn":N,"prompt":"..."}`
+  line before each turn of an uploaded transcript, so the dashboard can show
+  the prompts that most harnesses leave out of their output. Assertions and
+  `--debug` logs are unchanged.
+- Tool-kind mapping moved to the internal `@dynobox/transcript` package, so
+  assertions and the dashboard's transcript view classify tools the same way.
+  No mapping changed.
+
 ---
 
 ## dynobox@0.22.2 — 2026-12-03

@@ -528,6 +528,12 @@ uncompressed per job) to Dynobox:
 dynobox run --save-run --upload-transcripts
 ```
 
+Most harnesses do not write the prompt in their output, so before each turn
+the uploaded transcript has one line with the prompt that started it:
+`{"type":"dynobox.turn","turn":1,"prompt":"..."}`. A multi-turn job has one
+such line per turn. The line is only in the upload: `transcript.contains`
+assertions and `--debug` logs see the harness output as it was.
+
 `--upload-transcripts` requires `--save-run` and cannot be used with
 `DYNOBOX_UPLOAD_URL`. Uploaded transcripts are accessible only to the signed-in
 owner (even when a run is marked public) and expire after 7 days. Raw
