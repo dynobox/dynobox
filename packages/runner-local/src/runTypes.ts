@@ -143,12 +143,13 @@ export type LocalMcpSummary = {
   calls: readonly Omit<McpCallRecord, 'input'>[];
 };
 
-/** Structured result returned by `runJob` for rendering and summaries. */
+/** One harness invocation: the prompt sent and the raw output it produced. */
 export type TurnTranscript = {
   prompt: string;
   transcript: string;
 };
 
+/** Structured result returned by `runJob` for rendering and summaries. */
 export type LocalRunnerResult = {
   jobId: string;
   scenarioId: string;

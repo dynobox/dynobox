@@ -29,8 +29,8 @@ export function isTranscriptHarnessId(
 
 /**
  * Parse a job's raw transcript. Never throws: unknown harnesses and lines a
- * parser does not understand come back as `raw` events. Turn markers the CLI
- * wrote (see `withTurnMarkers`) become each turn's prompt.
+ * parser does not understand come back as `raw` events. `dynobox.turn` marker
+ * lines written by the CLI become each turn's prompt.
  */
 export function parseTranscript(harness: string, raw: string): Transcript {
   const {text, markers} = extractTurnMarkers(raw);
