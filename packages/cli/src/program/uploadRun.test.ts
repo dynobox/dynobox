@@ -1547,6 +1547,62 @@ describe('uploadRun transcript uploads', () => {
     expect(stderr.join('')).toContain('Uploaded 2 transcripts.\n');
   });
 
+  it('uploads each turn after a marker line with its prompt', async () => {
+    const job = makeJob('scenario.a', 'Alpha');
+    const result: LocalRunnerResult = {
+      ...makeResult(job, '{"turn":1}\n{"turn":2}'),
+      transcriptTurns: [
+        {prompt: 'Look up DYNO-7.', transcript: '{"turn":1}\n'},
+        {prompt: 'Close it.', transcript: '{"turn":2}'},
+      ],
+    };
+    const bodies: Uint8Array[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+        if (init?.method === 'POST') {
+          return Response.json(
+            {
+              id: 'run-42',
+              url: 'https://dash.dynobox.xyz/runs/run-42',
+              jobs: [{dynoPath: 'a.dyno.ts', id: 'srv-job-a', jobId: job.id}],
+            },
+            {status: 201},
+          );
+        }
+        bodies.push(new Uint8Array(init?.body as Uint8Array));
+        return Response.json(
+          {artifact: {kind: 'raw_transcript'}},
+          {status: 201},
+        );
+      }),
+    );
+
+    await uploadRun({
+      dynos: [{dynoPath: 'a.dyno.ts', name: 'A', target: 'agent', jobs: [job]}],
+      results: [result],
+      runFailed: false,
+      inputPath: '.',
+      uploadTranscripts: true,
+      env: {
+        DYNOBOX_API_URL: 'http://localhost:8787',
+        DYNOBOX_TOKEN: 'dyno_test_token',
+      },
+      writeStderr: () => {},
+    });
+
+    expect(bodies).toHaveLength(1);
+    expect(gunzipSync(bodies[0]!).toString('utf8')).toBe(
+      [
+        '{"type":"dynobox.turn","turn":1,"prompt":"Look up DYNO-7."}',
+        '{"turn":1}',
+        '{"type":"dynobox.turn","turn":2,"prompt":"Close it."}',
+        '{"turn":2}',
+        '',
+      ].join('\n'),
+    );
+  });
+
   it('does not upload transcripts unless uploadTranscripts is true', async () => {
     const job = makeJob('scenario.a', 'Alpha');
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(

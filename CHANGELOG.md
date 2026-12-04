@@ -8,6 +8,13 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+### `dynobox` (CLI)
+
+- `--upload-transcripts` now writes a `{"type":"dynobox.turn","turn":N,"prompt":"..."}`
+  line before each turn of an uploaded transcript, so the dashboard can show
+  the prompts that most harnesses leave out of their output. Assertions and
+  `--debug` logs are unchanged.
+
 ---
 
 ## dynobox@0.22.2 — 2026-12-03

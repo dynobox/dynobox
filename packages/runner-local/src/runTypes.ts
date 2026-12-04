@@ -143,6 +143,12 @@ export type LocalMcpSummary = {
   calls: readonly Omit<McpCallRecord, 'input'>[];
 };
 
+/** One harness invocation: the prompt sent and the raw output it produced. */
+export type TurnTranscript = {
+  prompt: string;
+  transcript: string;
+};
+
 /** Structured result returned by `runJob` for rendering and summaries. */
 export type LocalRunnerResult = {
   jobId: string;
@@ -172,6 +178,12 @@ export type LocalRunnerResult = {
    * `user`. A turn whose harness run throws is not included.
    */
   turns?: ConversationTurn[];
+  /**
+   * Each harness invocation's prompt and raw output, in order. Uploaded
+   * transcripts carry these as turn markers, since most harnesses do not echo
+   * the prompt. Assertions and debug logs use `harnessResult` instead.
+   */
+  transcriptTurns?: TurnTranscript[];
   artifacts: LocalArtifact[];
   assertionResults: AssertionResult[];
   /** Whether post-harness verification produced a lifecycle failure. */

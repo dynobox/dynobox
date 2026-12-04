@@ -30,6 +30,7 @@ import type {
   LocalRunnerJob,
   LocalRunnerResult,
   ToolEvent,
+  TurnTranscript,
 } from '@dynobox/runner-local';
 import type {TextMatcher} from '@dynobox/sdk';
 import type {IrAssertion} from '@dynobox/sdk/ir';
@@ -1021,9 +1022,8 @@ async function uploadJobTranscripts(input: {
       const jobId = truncate(result.jobId, RUN_UPLOAD_LIMITS.scenarioIdLength);
       countsForDyno.set(jobId, (countsForDyno.get(jobId) ?? 0) + 1);
 
-      const transcript =
-        result.harnessResult?.transcript || result.harnessOutput?.stdout;
-      if (transcript === undefined || transcript.length === 0) {
+      const transcript = uploadTranscript(result);
+      if (transcript === undefined) {
         continue;
       }
 
@@ -1092,6 +1092,37 @@ async function uploadJobTranscripts(input: {
       ? `Uploaded ${uploaded} ${noun}.\n`
       : `Uploaded ${uploaded} of ${candidates.length} ${noun}.\n`,
   );
+}
+
+function withTurnMarkers(turns: readonly TurnTranscript[]): string {
+  return turns
+    .map((turn, index) => {
+      const marker = JSON.stringify({
+        type: 'dynobox.turn',
+        turn: index + 1,
+        prompt: turn.prompt,
+      });
+      const output = turn.transcript.replace(/\r?\n$/, '');
+      return output === '' ? `${marker}\n` : `${marker}\n${output}\n`;
+    })
+    .join('');
+}
+
+/**
+ * The transcript to upload: each turn's raw output after a marker line with
+ * its prompt, since most harness streams leave the prompt out. Results
+ * without turns fall back to the joined transcript.
+ */
+function uploadTranscript(result: LocalRunnerResult): string | undefined {
+  const turns = result.transcriptTurns;
+  if (turns !== undefined && turns.some((turn) => turn.transcript !== '')) {
+    return withTurnMarkers(turns);
+  }
+  const transcript =
+    result.harnessResult?.transcript || result.harnessOutput?.stdout;
+  return transcript === undefined || transcript.length === 0
+    ? undefined
+    : transcript;
 }
 
 async function uploadSingleTranscript(input: {
