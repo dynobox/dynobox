@@ -122,10 +122,10 @@ export const coverageDocSnapshotSchema = z
   .object({
     id: z.string().min(1).max(COVERAGE_LIMITS.idLength).regex(slugPattern),
     label: z.string().min(1).max(COVERAGE_LIMITS.labelLength),
-    subtitle: z.string().max(COVERAGE_LIMITS.subtitleLength).optional(),
+    subtitle: z.string().min(1).max(COVERAGE_LIMITS.subtitleLength).optional(),
     sha256: z.string().regex(sha256Pattern),
     lineCount: z.number().int().min(1),
-    content: z.string(),
+    content: z.string().min(1),
   })
   .strict();
 
@@ -161,6 +161,7 @@ export const coverageBundleSchema = z
   })
   .strict()
   .superRefine((bundle, ctx) => {
+    const encoder = new TextEncoder();
     const lineCounts = new Map<string, number>();
     let totalBytes = 0;
 
@@ -173,7 +174,7 @@ export const coverageBundleSchema = z
           path: ['docs', i, 'id'],
         });
       }
-      const bytes = Buffer.byteLength(doc.content, 'utf8');
+      const bytes = encoder.encode(doc.content).byteLength;
       if (bytes > COVERAGE_LIMITS.maxDocBytes) {
         ctx.addIssue({
           code: 'custom',

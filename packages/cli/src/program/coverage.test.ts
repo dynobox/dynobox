@@ -8,8 +8,10 @@ import {compileDynos} from './compileDynos.js';
 import {
   CoverageValidationError,
   findCoverageManifest,
+  findCoverageManifests,
   loadAndValidateCoverage,
 } from './coverage.js';
+import {validateCommandAction} from './validateCommand.js';
 
 const tempDirs: string[] = [];
 
@@ -239,5 +241,143 @@ describe('coverage loader and validator', () => {
     });
     expect(loaded.bundle.mappings).toHaveLength(1);
     expect(loaded.bundle.mappings[0]!.file).toBe('demo.dyno.mjs');
+  });
+
+  it('normalizes trailing newlines and CRLF line endings for line counts and quote checks', async () => {
+    const {root, dynoDir, dynoPath, skillPath} = makeTempSkillDir();
+    writeFileSync(skillPath, 'line 1\r\nline 2\r\n');
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 1, end: 2, quote: 'line 1\nline 2'}],
+          },
+        ],
+      }),
+    );
+
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    const loaded = loadAndValidateCoverage(manifestPath, compiled, {
+      rootDir: root,
+    });
+    expect(loaded.bundle.docs[0]!.lineCount).toBe(2);
+    expect(loaded.warnings).toEqual([]);
+
+    // Ref to nonexistent line 3 (phantom trailing newline) must fail.
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 1, end: 3}],
+          },
+        ],
+      }),
+    );
+    expect(() =>
+      loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+    ).toThrow(/exceeds line count \(2\)/);
+  });
+
+  it('rejects non-dyno mapping.file, escaping mapping.file, and mismatched assertionId/assertionIndex', async () => {
+    const {root, dynoDir, dynoPath} = makeTempSkillDir();
+    const manifestPath = join(dynoDir, 'coverage.json');
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: '../SKILL.md',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 1, end: 1}],
+          },
+        ],
+      }),
+    );
+    expect(() =>
+      loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+    ).toThrow(/non-dyno file/);
+
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionId: 'no-push',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 1, end: 1}],
+          },
+        ],
+      }),
+    );
+    expect(() =>
+      loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+    ).toThrow(/disagrees with assertionIndex/);
+  });
+
+  it('surfaces coverage errors and warnings in validate --reporter json', async () => {
+    const {dynoDir, dynoPath} = makeTempSkillDir();
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 99,
+            refs: [{doc: 'skill', start: 1, end: 1}],
+          },
+        ],
+      }),
+    );
+
+    expect(findCoverageManifests(dynoDir, [dynoPath])).toEqual([manifestPath]);
+
+    let stdout = '';
+    await expect(
+      validateCommandAction({
+        configPath: dynoDir,
+        commandFlags: {reporter: 'json'},
+        writeStdout: (chunk) => {
+          stdout += chunk;
+        },
+        writeStderr: () => {},
+      }),
+    ).rejects.toThrow();
+
+    const records = stdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const covRecord = records.find((r) => r['filePath'] === manifestPath);
+    expect(covRecord).toBeDefined();
+    expect(covRecord!['status']).toBe('invalid');
+    expect((covRecord!['error'] as {message: string}).message).toContain(
+      'out of bounds',
+    );
   });
 });

@@ -19,7 +19,7 @@ import {reportConfigError} from '../util/reportConfigError.js';
 import {compileDynos, type CompileDynosResult} from './compileDynos.js';
 import {
   CoverageValidationError,
-  findCoverageManifest,
+  findCoverageManifests,
   loadAndValidateCoverage,
 } from './coverage.js';
 import {discoverDynos, DynoPathNotFoundError} from './discoverDynos.js';
@@ -72,8 +72,8 @@ export async function validateCommandAction(
   const result = await compileDynos(filePaths);
   const coverageWarnings: string[] = [];
   if (result.errors.length === 0 && result.compiled.length > 0) {
-    const manifestPath = findCoverageManifest(resolvedInputPath, filePaths);
-    if (manifestPath !== undefined) {
+    const manifestPaths = findCoverageManifests(resolvedInputPath, filePaths);
+    for (const manifestPath of manifestPaths) {
       try {
         const loaded = loadAndValidateCoverage(manifestPath, result.compiled);
         coverageWarnings.push(...loaded.warnings);
@@ -91,7 +91,7 @@ export async function validateCommandAction(
   }
 
   if (reporter === 'json') {
-    writeStdout(renderJsonValidateOutput(result, filePaths));
+    writeStdout(renderJsonValidateOutput(result, filePaths, coverageWarnings));
   } else {
     for (const warning of coverageWarnings) {
       writeStderr(`warning: ${warning}\n`);
@@ -206,10 +206,16 @@ function renderTextValidateOutput(
       : `Validated ${valid} dyno file(s); ${invalid} failed.\n`;
   if (filePaths.length === 0) return summary;
 
+  const seenPaths = new Set(filePaths);
+  const extraErrorPaths = result.errors
+    .map((error) => error.filePath)
+    .filter((filePath) => !seenPaths.has(filePath));
+  const allPaths = [...filePaths, ...extraErrorPaths];
+
   const compiledByPath = new Map(
     result.compiled.map((entry) => [entry.filePath, entry]),
   );
-  const rows = filePaths.map((filePath) => {
+  const rows = allPaths.map((filePath) => {
     const compiled = compiledByPath.get(filePath);
     const status = compiled === undefined ? 'fail' : 'pass';
     const detail =

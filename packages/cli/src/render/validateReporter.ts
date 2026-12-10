@@ -7,6 +7,7 @@ const VALIDATE_SCHEMA = 'dynobox.validate.v1';
 export function renderJsonValidateOutput(
   result: CompileDynosResult,
   filePaths: readonly string[],
+  warnings: readonly string[] = [],
 ): string {
   const compiledByPath = new Map(
     result.compiled.map((entry) => [entry.filePath, entry]),
@@ -15,7 +16,13 @@ export function renderJsonValidateOutput(
     result.errors.map((error) => [error.filePath, error]),
   );
 
-  const fileRecords = filePaths.map((filePath) => {
+  const seenPaths = new Set(filePaths);
+  const extraErrorPaths = result.errors
+    .map((error) => error.filePath)
+    .filter((filePath) => !seenPaths.has(filePath));
+  const allPaths = [...filePaths, ...extraErrorPaths];
+
+  const fileRecords = allPaths.map((filePath) => {
     const compiled = compiledByPath.get(filePath);
     if (compiled !== undefined) {
       return {
@@ -36,11 +43,14 @@ export function renderJsonValidateOutput(
     };
   });
 
-  const records = [...fileRecords, summaryRecord(result)];
+  const records = [...fileRecords, summaryRecord(result, warnings)];
   return `${records.map((record) => JSON.stringify(record)).join('\n')}\n`;
 }
 
-function summaryRecord(result: CompileDynosResult) {
+function summaryRecord(
+  result: CompileDynosResult,
+  warnings: readonly string[],
+) {
   const valid = result.compiled.length;
   const invalid = result.errors.length;
   return {
@@ -52,5 +62,6 @@ function summaryRecord(result: CompileDynosResult) {
       valid,
       invalid,
     },
+    ...(warnings.length > 0 ? {warnings: [...warnings]} : {}),
   };
 }
