@@ -65,7 +65,7 @@ import {resolveAuthToken} from './auth.js';
 import {compileDynos, type DynoCompileSuccess} from './compileDynos.js';
 import {
   CoverageValidationError,
-  findCoverageManifest,
+  findCoverageManifests,
   loadAndValidateCoverage,
 } from './coverage.js';
 import {
@@ -282,7 +282,7 @@ export async function runCommandAction(
     uploadCoverage: effectiveFlags.uploadCoverage === true,
     requireManifest: commandFlags.uploadCoverage === true,
     resolvedInputPath,
-    filePaths: files,
+    filePaths: compiled.map((entry) => entry.filePath),
     compiled,
     inputLabel,
     writeStderr,
@@ -503,11 +503,11 @@ function resolveCoverageForUpload(input: {
 }) {
   if (!input.uploadCoverage) return undefined;
 
-  const manifestPath = findCoverageManifest(
+  const manifestPaths = findCoverageManifests(
     input.resolvedInputPath,
     input.filePaths,
   );
-  if (manifestPath === undefined) {
+  if (manifestPaths.length === 0) {
     if (input.requireManifest) {
       const msg = `No coverage.json found for "${input.inputLabel}".`;
       input.writeStderr(renderRunConfigErrorMessage(input.inputLabel, msg));
@@ -518,6 +518,16 @@ function resolveCoverageForUpload(input: {
     );
     return undefined;
   }
+  if (manifestPaths.length > 1) {
+    const msg = `Found ${manifestPaths.length} coverage.json files under "${input.inputLabel}"; run a single skill directory to upload coverage.`;
+    if (input.requireManifest) {
+      input.writeStderr(renderRunConfigErrorMessage(input.inputLabel, msg));
+      throw new CommanderError(configErrorExitCode, 'dynobox.coverage', msg);
+    }
+    input.writeStderr(`warning: ${msg} Skipping coverage upload.\n`);
+    return undefined;
+  }
+  const manifestPath = manifestPaths[0]!;
 
   try {
     const loaded = loadAndValidateCoverage(manifestPath, input.compiled);

@@ -1331,7 +1331,7 @@ async function uploadRunCoverage(input: {
         'content-type': 'application/json',
       },
       body: JSON.stringify(input.coverageBundle),
-      signal: AbortSignal.timeout(RUN_UPLOAD_TIMEOUT_MS),
+      signal: AbortSignal.timeout(ARTIFACT_UPLOAD_TIMEOUT_MS),
     });
 
     if (!response.ok) {
