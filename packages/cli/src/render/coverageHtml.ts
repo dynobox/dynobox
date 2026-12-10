@@ -381,7 +381,7 @@ function renderTree() {
     }).filter(Boolean).join("");
     if (!scens) return "";
     const open = state.openFiles.has(f.id) || Boolean(state.filterAssertionIds) || Boolean(q);
-    return '<div class="tree-file '+(open?"open":"")+'" data-fid="'+esc(f.id)+'"><div class="tree-file-head" data-fid="'+esc(f.id)+'"><span class="chev">▶</span><span class="file-name">'+esc(f.file)+'</span><span class="count-pill">'+f.scenarios.length+"s</span></div><div class="tree-file-body">"+scens+"</div></div>";
+    return '<div class="tree-file '+(open?"open":"")+'" data-fid="'+esc(f.id)+'"><div class="tree-file-head" data-fid="'+esc(f.id)+'"><span class="chev">▶</span><span class="file-name">'+esc(f.file)+'</span><span class="count-pill">'+f.scenarios.length+'s</span></div><div class="tree-file-body">'+scens+'</div></div>';
   }).filter(Boolean).join("");
   document.getElementById("treeContainer").innerHTML = html || '<div style="padding:20px;text-align:center;color:var(--text-muted)">No matches.</div>';
 }

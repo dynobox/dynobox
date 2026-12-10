@@ -76,5 +76,10 @@ describe('renderCoverageHtml', () => {
     expect(html).toContain('artifact.exists');
     expect(html).toContain('<\\/script>');
     expect(html).not.toContain('Always run </script>');
+
+    // Verify embedded JS parses with zero syntax errors.
+    const scriptMatch = /<script>([\s\S]*)<\/script>/.exec(html);
+    expect(scriptMatch).not.toBeNull();
+    expect(() => new Function(scriptMatch![1]!)).not.toThrow();
   });
 });
