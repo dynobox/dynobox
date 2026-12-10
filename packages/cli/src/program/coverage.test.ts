@@ -107,7 +107,7 @@ describe('coverage loader and validator', () => {
     );
 
     const {compiled} = await compileDynos([dynoPath], {cwd: root});
-    expect(findCoverageManifest(dynoDir, [dynoPath])).toBe(manifestPath);
+    expect(findCoverageManifest([dynoPath])).toBe(manifestPath);
 
     const loaded = loadAndValidateCoverage(manifestPath, compiled, {
       rootDir: root,
@@ -406,7 +406,7 @@ describe('coverage loader and validator', () => {
       }),
     );
 
-    expect(findCoverageManifests(dynoDir, [dynoPath])).toEqual([manifestPath]);
+    expect(findCoverageManifests([dynoPath])).toEqual([manifestPath]);
 
     let stdout = '';
     await expect(
@@ -464,5 +464,47 @@ describe('coverage loader and validator', () => {
     expect(summary?.['warnings']).toEqual([
       expect.stringContaining('Coverage drift'),
     ]);
+  });
+
+  it('checks only manifests next to dyno files, whichever path is validated', async () => {
+    const {root, dynoDir} = makeTempSkillDir();
+    const skillDir = join(root, 'skills', 'demo');
+    const badManifest = JSON.stringify({
+      version: 1,
+      docs: [{id: 'skill', path: 'SKILL.md'}],
+      mappings: [
+        {
+          file: 'dyno/demo.dyno.mjs',
+          scenarioId: 'happy',
+          assertionId: 'typo',
+          refs: [{doc: 'skill', start: 1, end: 1}],
+        },
+      ],
+    });
+    const validate = (configPath: string) =>
+      validateCommandAction({
+        configPath,
+        commandFlags: {},
+        writeStdout: () => {},
+        writeStderr: () => {},
+      });
+
+    // Not next to a dyno file: ignored even when its directory is the input.
+    writeFileSync(join(skillDir, 'coverage.json'), badManifest);
+    for (const configPath of [root, skillDir]) {
+      await expect(validate(configPath)).resolves.toBeUndefined();
+    }
+
+    // Next to the dyno file: checked for every input path.
+    rmSync(join(skillDir, 'coverage.json'));
+    writeFileSync(
+      join(dynoDir, 'coverage.json'),
+      badManifest
+        .replace('"SKILL.md"', '"../SKILL.md"')
+        .replace('"dyno/demo.dyno.mjs"', '"demo.dyno.mjs"'),
+    );
+    for (const configPath of [root, skillDir, dynoDir]) {
+      await expect(validate(configPath)).rejects.toThrow('validation failed');
+    }
   });
 });

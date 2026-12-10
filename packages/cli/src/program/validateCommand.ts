@@ -73,7 +73,7 @@ export async function validateCommandAction(
   const result = await compileDynos(filePaths);
   const coverageWarnings: string[] = [];
   if (result.errors.length === 0 && result.compiled.length > 0) {
-    const manifestPaths = findCoverageManifests(resolvedInputPath, filePaths);
+    const manifestPaths = findCoverageManifests(filePaths);
     for (const manifestPath of manifestPaths) {
       try {
         const loaded = loadAndValidateCoverage(manifestPath, result.compiled);

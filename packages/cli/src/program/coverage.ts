@@ -45,13 +45,15 @@ export type LoadCoverageOptions = {
 };
 
 /**
- * Locate all unique `coverage.json` files for `inputPath` and `compiledFiles`.
+ * Locate all unique coverage manifests that sit next to `compiledFiles`.
+ *
+ * Only the dyno files' own directories are checked, so the result does not
+ * depend on which path the user passed to the command.
  *
  * When `explicitPath` is provided, it is returned as a single-element list
  * (even if missing, so callers report a clear not-found error).
  */
 export function findCoverageManifests(
-  inputPath: string,
   compiledFiles: readonly string[],
   explicitPath?: string,
 ): string[] {
@@ -59,16 +61,11 @@ export function findCoverageManifests(
     return [resolve(explicitPath)];
   }
 
-  const candidates = new Set<string>();
-  const resolvedInput = resolve(inputPath);
-  if (existsSync(resolvedInput)) {
-    const stat = statSync(resolvedInput);
-    const dir = stat.isDirectory() ? resolvedInput : dirname(resolvedInput);
-    candidates.add(resolve(dir, COVERAGE_MANIFEST_FILENAME));
-  }
-  for (const filePath of compiledFiles) {
-    candidates.add(resolve(dirname(filePath), COVERAGE_MANIFEST_FILENAME));
-  }
+  const candidates = new Set(
+    compiledFiles.map((filePath) =>
+      resolve(dirname(filePath), COVERAGE_MANIFEST_FILENAME),
+    ),
+  );
 
   const found: string[] = [];
   const seenReal = new Set<string>();
@@ -85,18 +82,16 @@ export function findCoverageManifests(
 }
 
 /**
- * Locate the first `coverage.json` file for `inputPath`.
+ * Locate the first coverage manifest next to `compiledFiles`.
  *
  * When `explicitPath` is provided, it is returned directly (even if missing,
- * so callers report a clear not-found error). Otherwise, checks for a
- * `coverage.json` next to the target dyno(s).
+ * so callers report a clear not-found error).
  */
 export function findCoverageManifest(
-  inputPath: string,
   compiledFiles: readonly string[],
   explicitPath?: string,
 ): string | undefined {
-  return findCoverageManifests(inputPath, compiledFiles, explicitPath)[0];
+  return findCoverageManifests(compiledFiles, explicitPath)[0];
 }
 
 /**
