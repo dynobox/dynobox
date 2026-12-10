@@ -187,31 +187,11 @@ export async function runCommandAction(
           uploadCoverage: true,
         }
       : commandFlags;
-  if (
-    commandFlags.saveAll === true &&
-    resolveCustomUploadUrl(options.env) !== null
-  ) {
-    writeStderr(
-      renderRunConfigErrorMessage(
-        inputLabel,
-        '--save-all cannot be used with DYNOBOX_UPLOAD_URL.',
-      ),
-    );
-    throw new CommanderError(
-      configErrorExitCode,
-      'dynobox.config',
-      '--save-all cannot be used with DYNOBOX_UPLOAD_URL',
-    );
-  }
-  validateUploadTranscriptsFlags(
+  const hasCustomUploadUrl = resolveCustomUploadUrl(options.env) !== null;
+  validateUploadFlags(
+    commandFlags,
     effectiveFlags,
-    options.env,
-    inputLabel,
-    writeStderr,
-  );
-  validateUploadCoverageFlags(
-    effectiveFlags,
-    options.env,
+    hasCustomUploadUrl,
     inputLabel,
     writeStderr,
   );
@@ -298,17 +278,13 @@ export async function runCommandAction(
     uploadCoverage: effectiveFlags.uploadCoverage === true,
     requireManifest: commandFlags.uploadCoverage === true,
     resolvedInputPath,
-    filePaths: compiled.map((entry) => entry.filePath),
     compiled,
     inputLabel,
     writeStderr,
   });
 
   // Check upload authentication before setup or harness execution.
-  if (
-    effectiveFlags.saveRun === true &&
-    resolveCustomUploadUrl(options.env) === null
-  ) {
+  if (effectiveFlags.saveRun === true && !hasCustomUploadUrl) {
     await validateSaveRunAuth({inputLabel, env: options.env, writeStderr});
   }
 
@@ -434,77 +410,34 @@ export async function runCommandAction(
   }
 }
 
-function validateUploadTranscriptsFlags(
-  commandFlags: RunCommandFlags,
-  env: ExecuteCliOptions['env'],
+function validateUploadFlags(
+  rawFlags: RunCommandFlags,
+  effectiveFlags: RunCommandFlags,
+  hasCustomUploadUrl: boolean,
   inputLabel: string,
   writeStderr: OutputWriter,
 ): void {
-  if (commandFlags.uploadTranscripts !== true) return;
+  const failConfig = (message: string): never => {
+    writeStderr(renderRunConfigErrorMessage(inputLabel, `${message}.`));
+    throw new CommanderError(configErrorExitCode, 'dynobox.config', message);
+  };
 
-  if (commandFlags.saveRun !== true) {
-    writeStderr(
-      renderRunConfigErrorMessage(
-        inputLabel,
-        '--upload-transcripts requires --save-run.',
-      ),
-    );
-    throw new CommanderError(
-      configErrorExitCode,
-      'dynobox.config',
-      '--upload-transcripts requires --save-run',
-    );
+  if (rawFlags.saveAll === true && hasCustomUploadUrl) {
+    failConfig('--save-all cannot be used with DYNOBOX_UPLOAD_URL');
   }
 
-  if (resolveCustomUploadUrl(env) !== null) {
-    writeStderr(
-      renderRunConfigErrorMessage(
-        inputLabel,
-        '--upload-transcripts cannot be used with DYNOBOX_UPLOAD_URL.',
-      ),
-    );
-    throw new CommanderError(
-      configErrorExitCode,
-      'dynobox.config',
-      '--upload-transcripts cannot be used with DYNOBOX_UPLOAD_URL',
-    );
-  }
-}
-
-function validateUploadCoverageFlags(
-  commandFlags: RunCommandFlags,
-  env: ExecuteCliOptions['env'],
-  inputLabel: string,
-  writeStderr: OutputWriter,
-): void {
-  if (commandFlags.uploadCoverage !== true) return;
-
-  if (commandFlags.saveRun !== true) {
-    writeStderr(
-      renderRunConfigErrorMessage(
-        inputLabel,
-        '--upload-coverage requires --save-run.',
-      ),
-    );
-    throw new CommanderError(
-      configErrorExitCode,
-      'dynobox.config',
-      '--upload-coverage requires --save-run',
-    );
-  }
-
-  if (resolveCustomUploadUrl(env) !== null) {
-    writeStderr(
-      renderRunConfigErrorMessage(
-        inputLabel,
-        '--upload-coverage cannot be used with DYNOBOX_UPLOAD_URL.',
-      ),
-    );
-    throw new CommanderError(
-      configErrorExitCode,
-      'dynobox.config',
-      '--upload-coverage cannot be used with DYNOBOX_UPLOAD_URL',
-    );
+  const dependentFlags: Array<[string, boolean | undefined]> = [
+    ['--upload-transcripts', effectiveFlags.uploadTranscripts],
+    ['--upload-coverage', effectiveFlags.uploadCoverage],
+  ];
+  for (const [flag, enabled] of dependentFlags) {
+    if (enabled !== true) continue;
+    if (effectiveFlags.saveRun !== true) {
+      failConfig(`${flag} requires --save-run`);
+    }
+    if (hasCustomUploadUrl) {
+      failConfig(`${flag} cannot be used with DYNOBOX_UPLOAD_URL`);
+    }
   }
 }
 
@@ -512,7 +445,6 @@ function resolveCoverageForUpload(input: {
   uploadCoverage: boolean;
   requireManifest: boolean;
   resolvedInputPath: string;
-  filePaths: readonly string[];
   compiled: readonly DynoCompileSuccess[];
   inputLabel: string;
   writeStderr: OutputWriter;
@@ -521,7 +453,7 @@ function resolveCoverageForUpload(input: {
 
   const manifestPaths = findCoverageManifests(
     input.resolvedInputPath,
-    input.filePaths,
+    input.compiled.map((entry) => entry.filePath),
   );
   if (manifestPaths.length === 0) {
     if (input.requireManifest) {

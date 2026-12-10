@@ -40,54 +40,61 @@ function makeFixtureDir(): {root: string; dynoDir: string} {
   return {root, dynoDir};
 }
 
+function mockAuthEnv(root: string): Record<string, string> {
+  return {
+    HOME: root,
+    DYNOBOX_TOKEN: 'tok_test',
+    DYNOBOX_API_URL: 'https://api.example.test',
+  };
+}
+
+async function runCli(args: string[], env: Record<string, string>) {
+  const stderr: string[] = [];
+  const result = await executeCli(args, {
+    env,
+    writeStdout: () => {},
+    writeStderr: (s) => stderr.push(s),
+  });
+  return {exitCode: result.exitCode, stderr: stderr.join('')};
+}
+
 describe('--upload-coverage and --save-all flags', () => {
   it('rejects --upload-coverage without --save-run', async () => {
-    const {dynoDir} = makeFixtureDir();
-    const stderr: string[] = [];
-    const result = await executeCli(['run', dynoDir, '--upload-coverage'], {
-      writeStdout: () => {},
-      writeStderr: (s) => stderr.push(s),
-    });
-    expect(result.exitCode).toBe(1);
-    expect(stderr.join('')).toContain('--upload-coverage requires --save-run');
+    const {root, dynoDir} = makeFixtureDir();
+    const {exitCode, stderr} = await runCli(
+      ['run', dynoDir, '--upload-coverage'],
+      {HOME: root},
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('--upload-coverage requires --save-run');
   });
 
   it('fails fast when --upload-coverage --save-run has no coverage.json', async () => {
-    const {dynoDir} = makeFixtureDir();
-    const stderr: string[] = [];
-    const result = await executeCli(
+    const {root, dynoDir} = makeFixtureDir();
+    const {exitCode, stderr} = await runCli(
       ['run', dynoDir, '--save-run', '--upload-coverage'],
-      {
-        writeStdout: () => {},
-        writeStderr: (s) => stderr.push(s),
-      },
+      {HOME: root},
     );
-    expect(result.exitCode).toBe(1);
-    expect(stderr.join('')).toContain('No coverage.json found');
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('No coverage.json found');
   });
 
   it('warns and continues on --save-all when no coverage.json is present', async () => {
     const {root, dynoDir} = makeFixtureDir();
-    const stderr: string[] = [];
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(
         new Response(JSON.stringify({error: 'unauth'}), {status: 401}),
       );
 
-    const result = await executeCli(['run', dynoDir, '--save-all'], {
-      env: {
-        HOME: root,
-        DYNOBOX_TOKEN: 'tok_test',
-        DYNOBOX_API_URL: 'https://api.example.test',
-      },
-      writeStdout: () => {},
-      writeStderr: (s) => stderr.push(s),
-    });
+    const {exitCode, stderr} = await runCli(
+      ['run', dynoDir, '--save-all'],
+      mockAuthEnv(root),
+    );
 
     // Fails at auth preflight (after warning about missing coverage.json), NOT at coverage check
-    expect(result.exitCode).toBe(1);
-    expect(stderr.join('')).toContain(
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
       'warning: no coverage.json found; skipping coverage upload.',
     );
     expect(fetchSpy).toHaveBeenCalled();
@@ -95,20 +102,15 @@ describe('--upload-coverage and --save-all flags', () => {
 
   it('rejects --upload-coverage with DYNOBOX_UPLOAD_URL', async () => {
     const {root, dynoDir} = makeFixtureDir();
-    const stderr: string[] = [];
-    const result = await executeCli(
+    const {exitCode, stderr} = await runCli(
       ['run', dynoDir, '--save-run', '--upload-coverage'],
       {
-        env: {
-          HOME: root,
-          DYNOBOX_UPLOAD_URL: 'https://custom.example.test/upload',
-        },
-        writeStdout: () => {},
-        writeStderr: (s) => stderr.push(s),
+        HOME: root,
+        DYNOBOX_UPLOAD_URL: 'https://custom.example.test/upload',
       },
     );
-    expect(result.exitCode).toBe(1);
-    expect(stderr.join('')).toContain(
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
       '--upload-coverage cannot be used with DYNOBOX_UPLOAD_URL',
     );
   });
@@ -116,48 +118,32 @@ describe('--upload-coverage and --save-all flags', () => {
   it('fails fast on --save-all when coverage.json exists but is invalid', async () => {
     const {root, dynoDir} = makeFixtureDir();
     writeFileSync(join(dynoDir, 'coverage.json'), '{not valid json');
-    const stderr: string[] = [];
-    const result = await executeCli(['run', dynoDir, '--save-all'], {
-      env: {
-        HOME: root,
-        DYNOBOX_TOKEN: 'tok_test',
-        DYNOBOX_API_URL: 'https://api.example.test',
-      },
-      writeStdout: () => {},
-      writeStderr: (s) => stderr.push(s),
-    });
-    expect(result.exitCode).toBe(1);
-    expect(stderr.join('')).toContain('Invalid JSON in coverage manifest');
+    const {exitCode, stderr} = await runCli(
+      ['run', dynoDir, '--save-all'],
+      mockAuthEnv(root),
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('Invalid JSON in coverage manifest');
   });
 
   it('fails fast on --save-all --upload-coverage when coverage.json is missing', async () => {
     const {root, dynoDir} = makeFixtureDir();
-    const stderr: string[] = [];
-    const result = await executeCli(
+    const {exitCode, stderr} = await runCli(
       ['run', dynoDir, '--save-all', '--upload-coverage'],
-      {
-        env: {HOME: root},
-        writeStdout: () => {},
-        writeStderr: (s) => stderr.push(s),
-      },
+      {HOME: root},
     );
-    expect(result.exitCode).toBe(1);
-    expect(stderr.join('')).toContain('No coverage.json found');
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('No coverage.json found');
   });
 
   it('rejects --save-all with DYNOBOX_UPLOAD_URL using the --save-all flag name', async () => {
     const {root, dynoDir} = makeFixtureDir();
-    const stderr: string[] = [];
-    const result = await executeCli(['run', dynoDir, '--save-all'], {
-      env: {
-        HOME: root,
-        DYNOBOX_UPLOAD_URL: 'https://custom.example.test/upload',
-      },
-      writeStdout: () => {},
-      writeStderr: (s) => stderr.push(s),
+    const {exitCode, stderr} = await runCli(['run', dynoDir, '--save-all'], {
+      HOME: root,
+      DYNOBOX_UPLOAD_URL: 'https://custom.example.test/upload',
     });
-    expect(result.exitCode).toBe(1);
-    expect(stderr.join('')).toContain(
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
       '--save-all cannot be used with DYNOBOX_UPLOAD_URL',
     );
   });
@@ -202,51 +188,31 @@ describe('--upload-coverage and --save-all flags', () => {
       );
     }
 
-    // Explicit --upload-coverage on multi-skill root fails fast
-    const errExplicit: string[] = [];
-    const explicitRes = await executeCli(
+    const explicitRes = await runCli(
       ['run', root, '--save-run', '--upload-coverage'],
-      {
-        env: {HOME: root},
-        writeStdout: () => {},
-        writeStderr: (s) => errExplicit.push(s),
-      },
+      {HOME: root},
     );
     expect(explicitRes.exitCode).toBe(1);
-    expect(errExplicit.join('')).toContain('Found 2 coverage.json files');
+    expect(explicitRes.stderr).toContain('Found 2 coverage.json files');
 
-    // --save-all on multi-skill root warns and proceeds to auth preflight
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(
         new Response(JSON.stringify({error: 'unauth'}), {status: 401}),
       );
-    const errSaveAll: string[] = [];
-    await executeCli(['run', root, '--save-all'], {
-      env: {
-        HOME: root,
-        DYNOBOX_TOKEN: 'tok_test',
-        DYNOBOX_API_URL: 'https://api.example.test',
-      },
-      writeStdout: () => {},
-      writeStderr: (s) => errSaveAll.push(s),
-    });
-    expect(errSaveAll.join('')).toContain('Skipping coverage upload');
+    const saveAllRes = await runCli(
+      ['run', root, '--save-all'],
+      mockAuthEnv(root),
+    );
+    expect(saveAllRes.stderr).toContain('Skipping coverage upload');
     expect(fetchSpy).toHaveBeenCalled();
 
-    // Single skill with drifted quote emits drift warning and proceeds to auth preflight
     fetchSpy.mockClear();
-    const errSingle: string[] = [];
-    await executeCli(['run', join(root, 'alpha', 'dyno'), '--save-all'], {
-      env: {
-        HOME: root,
-        DYNOBOX_TOKEN: 'tok_test',
-        DYNOBOX_API_URL: 'https://api.example.test',
-      },
-      writeStdout: () => {},
-      writeStderr: (s) => errSingle.push(s),
-    });
-    expect(errSingle.join('')).toContain('Coverage drift');
+    const singleRes = await runCli(
+      ['run', join(root, 'alpha', 'dyno'), '--save-all'],
+      mockAuthEnv(root),
+    );
+    expect(singleRes.stderr).toContain('Coverage drift');
     expect(fetchSpy).toHaveBeenCalled();
   });
 });
@@ -285,11 +251,7 @@ function makeMinimalUploadInput(
     coverageBundle,
     cwd: root,
     dynos: [],
-    env: {
-      HOME: root,
-      DYNOBOX_TOKEN: 'tok_test',
-      DYNOBOX_API_URL: 'https://api.example.test',
-    },
+    env: mockAuthEnv(root),
     inputPath: root,
     results: [],
     runFailed: false,
