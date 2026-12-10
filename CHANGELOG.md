@@ -10,6 +10,14 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ---
 
+## @dynobox/run-schema@0.11.0 — 2026-12-10
+
+### `@dynobox/run-schema`
+
+- Add `dyno.coverage.json` v1 manifest and upload bundle schemas (`coverageManifestSchema`, `coverageBundleSchema`, `parseCoverageManifest`, `parseCoverageBundle`), size/count limits (`COVERAGE_LIMITS`), and document line-splitting helpers (`splitCoverageDocLines`, `countCoverageDocLines`).
+
+---
+
 ## dynobox@0.23.0 — 2026-12-04
 
 ### `dynobox` (CLI)
