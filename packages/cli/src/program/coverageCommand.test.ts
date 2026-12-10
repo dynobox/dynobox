@@ -43,7 +43,7 @@ describe('coverageRenderAction', () => {
 };`,
     );
     writeFileSync(
-      join(dynoDir, 'coverage.json'),
+      join(dynoDir, 'dyno.coverage.json'),
       JSON.stringify({
         version: 1,
         title: 'Sample Coverage',
@@ -80,7 +80,7 @@ describe('coverageRenderAction', () => {
     expect(opened).toEqual([outPath]);
   });
 
-  it('fails cleanly when no coverage.json is found', async () => {
+  it('fails cleanly when no dyno.coverage.json is found', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-missing-'));
     tempDirs.push(root);
     writeFileSync(
@@ -100,8 +100,8 @@ describe('coverageRenderAction', () => {
         writeStdout: () => {},
         writeStderr: (s) => stderr.push(s),
       }),
-    ).rejects.toThrow(/No coverage\.json found/);
-    expect(stderr.join('')).toContain('No coverage.json found');
+    ).rejects.toThrow(/No dyno\.coverage\.json found/);
+    expect(stderr.join('')).toContain('No dyno.coverage.json found');
   });
 
   it('fails with config error when target path does not exist', async () => {

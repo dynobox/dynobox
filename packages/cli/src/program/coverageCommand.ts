@@ -12,6 +12,7 @@ import {renderCoverageHtml} from '../render/coverageHtml.js';
 import {renderConfigErrorMessage} from '../render/index.js';
 import {compileDynos} from './compileDynos.js';
 import {
+  COVERAGE_MANIFEST_FILENAME,
   CoverageValidationError,
   findCoverageManifest,
   loadAndValidateCoverage,
@@ -40,7 +41,6 @@ export async function coverageRenderAction(
 ): Promise<void> {
   const {targetPath, commandFlags, writeStdout, writeStderr} = input;
   const inputLabel = targetPath ?? '.';
-  const resolvedInput = resolve(inputLabel);
 
   let discovered;
   try {
@@ -73,12 +73,11 @@ export async function coverageRenderAction(
   }
 
   const manifestPath = findCoverageManifest(
-    resolvedInput,
     discovered.files,
     commandFlags.coverage,
   );
   if (manifestPath === undefined) {
-    const msg = `No coverage.json found for "${inputLabel}".`;
+    const msg = `No ${COVERAGE_MANIFEST_FILENAME} found next to the dyno files in "${inputLabel}".`;
     writeStderr(renderConfigErrorMessage('coverage', inputLabel, msg));
     throw new CommanderError(configErrorExitCode, 'dynobox.coverage', msg);
   }

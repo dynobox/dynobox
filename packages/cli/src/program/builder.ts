@@ -258,9 +258,9 @@ export function buildProgram(input: BuildProgramInput): Command {
       'dyno file or directory to render coverage for; defaults to the current directory',
     )
     .description(
-      'render a self-contained HTML skill coverage explorer from coverage.json',
+      'render a self-contained HTML skill coverage explorer from dyno.coverage.json',
     )
-    .option('--coverage <file>', 'explicit path to coverage.json')
+    .option('--coverage <file>', 'explicit path to dyno.coverage.json')
     .option('--out <file>', 'write HTML output to this path')
     .option('--open', 'open the rendered HTML in the default browser')
     .option('--config <path>', 'path to dyno.config.json')

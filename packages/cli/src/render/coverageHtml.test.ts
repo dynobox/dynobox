@@ -44,7 +44,7 @@ describe('renderCoverageHtml', () => {
   }],
 };`,
     );
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -124,7 +124,7 @@ describe('renderCoverageHtml', () => {
 };`;
     writeFileSync(aPath, body('A'));
     writeFileSync(bPath, body('B'));
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
