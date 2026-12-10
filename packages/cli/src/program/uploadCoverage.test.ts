@@ -69,17 +69,17 @@ describe('--upload-coverage and --save-all flags', () => {
     expect(stderr).toContain('--upload-coverage requires --save-run');
   });
 
-  it('fails fast when --upload-coverage --save-run has no coverage.json', async () => {
+  it('fails fast when --upload-coverage --save-run has no dyno.coverage.json', async () => {
     const {root, dynoDir} = makeFixtureDir();
     const {exitCode, stderr} = await runCli(
       ['run', dynoDir, '--save-run', '--upload-coverage'],
       {HOME: root},
     );
     expect(exitCode).toBe(1);
-    expect(stderr).toContain('No coverage.json found');
+    expect(stderr).toContain('No dyno.coverage.json found');
   });
 
-  it('warns and continues on --save-all when no coverage.json is present', async () => {
+  it('warns and continues on --save-all when no dyno.coverage.json is present', async () => {
     const {root, dynoDir} = makeFixtureDir();
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
@@ -92,10 +92,10 @@ describe('--upload-coverage and --save-all flags', () => {
       mockAuthEnv(root),
     );
 
-    // Fails at auth preflight (after warning about missing coverage.json), NOT at coverage check
+    // Fails at auth preflight (after warning about missing dyno.coverage.json), NOT at coverage check
     expect(exitCode).toBe(1);
     expect(stderr).toContain(
-      'warning: no coverage.json found; skipping coverage upload.',
+      'warning: no dyno.coverage.json found; skipping coverage upload.',
     );
     expect(fetchSpy).toHaveBeenCalled();
   });
@@ -115,9 +115,9 @@ describe('--upload-coverage and --save-all flags', () => {
     );
   });
 
-  it('fails fast on --save-all when coverage.json exists but is invalid', async () => {
+  it('fails fast on --save-all when dyno.coverage.json exists but is invalid', async () => {
     const {root, dynoDir} = makeFixtureDir();
-    writeFileSync(join(dynoDir, 'coverage.json'), '{not valid json');
+    writeFileSync(join(dynoDir, 'dyno.coverage.json'), '{not valid json');
     const {exitCode, stderr} = await runCli(
       ['run', dynoDir, '--save-all'],
       mockAuthEnv(root),
@@ -126,14 +126,14 @@ describe('--upload-coverage and --save-all flags', () => {
     expect(stderr).toContain('Invalid JSON in coverage manifest');
   });
 
-  it('fails fast on --save-all --upload-coverage when coverage.json is missing', async () => {
+  it('fails fast on --save-all --upload-coverage when dyno.coverage.json is missing', async () => {
     const {root, dynoDir} = makeFixtureDir();
     const {exitCode, stderr} = await runCli(
       ['run', dynoDir, '--save-all', '--upload-coverage'],
       {HOME: root},
     );
     expect(exitCode).toBe(1);
-    expect(stderr).toContain('No coverage.json found');
+    expect(stderr).toContain('No dyno.coverage.json found');
   });
 
   it('rejects --save-all with DYNOBOX_UPLOAD_URL using the --save-all flag name', async () => {
@@ -148,7 +148,7 @@ describe('--upload-coverage and --save-all flags', () => {
     );
   });
 
-  it('handles multiple coverage.json manifests and emits drift warnings on valid manifests', async () => {
+  it('handles multiple dyno.coverage.json manifests and emits drift warnings on valid manifests', async () => {
     const root = mkdtempSync(join(tmpdir(), 'dynobox-multi-cov-'));
     tempDirs.push(root);
     mkdirSync(join(root, '.git'));
@@ -172,7 +172,7 @@ describe('--upload-coverage and --save-all flags', () => {
 };`,
       );
       writeFileSync(
-        join(dDir, 'coverage.json'),
+        join(dDir, 'dyno.coverage.json'),
         JSON.stringify({
           version: 1,
           docs: [{id: 'skill', path: '../SKILL.md'}],
@@ -193,7 +193,7 @@ describe('--upload-coverage and --save-all flags', () => {
       {HOME: root},
     );
     expect(explicitRes.exitCode).toBe(1);
-    expect(explicitRes.stderr).toContain('Found 2 coverage.json files');
+    expect(explicitRes.stderr).toContain('Found 2 dyno.coverage.json files');
 
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')

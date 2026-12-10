@@ -64,6 +64,7 @@ import {unique} from '../util/unique.js';
 import {resolveAuthToken} from './auth.js';
 import {compileDynos, type DynoCompileSuccess} from './compileDynos.js';
 import {
+  COVERAGE_MANIFEST_FILENAME,
   CoverageValidationError,
   findCoverageManifests,
   loadAndValidateCoverage,
@@ -277,7 +278,6 @@ export async function runCommandAction(
   const coverageBundle = resolveCoverageForUpload({
     uploadCoverage: effectiveFlags.uploadCoverage === true,
     requireManifest: commandFlags.uploadCoverage === true,
-    resolvedInputPath,
     compiled,
     inputLabel,
     writeStderr,
@@ -444,7 +444,6 @@ function validateUploadFlags(
 function resolveCoverageForUpload(input: {
   uploadCoverage: boolean;
   requireManifest: boolean;
-  resolvedInputPath: string;
   compiled: readonly DynoCompileSuccess[];
   inputLabel: string;
   writeStderr: OutputWriter;
@@ -452,22 +451,21 @@ function resolveCoverageForUpload(input: {
   if (!input.uploadCoverage) return undefined;
 
   const manifestPaths = findCoverageManifests(
-    input.resolvedInputPath,
     input.compiled.map((entry) => entry.filePath),
   );
   if (manifestPaths.length === 0) {
     if (input.requireManifest) {
-      const msg = `No coverage.json found for "${input.inputLabel}".`;
+      const msg = `No ${COVERAGE_MANIFEST_FILENAME} found next to the dyno files in "${input.inputLabel}".`;
       input.writeStderr(renderRunConfigErrorMessage(input.inputLabel, msg));
       throw new CommanderError(configErrorExitCode, 'dynobox.coverage', msg);
     }
     input.writeStderr(
-      'warning: no coverage.json found; skipping coverage upload.\n',
+      `warning: no ${COVERAGE_MANIFEST_FILENAME} found; skipping coverage upload.\n`,
     );
     return undefined;
   }
   if (manifestPaths.length > 1) {
-    const msg = `Found ${manifestPaths.length} coverage.json files under "${input.inputLabel}"; run a single skill directory to upload coverage.`;
+    const msg = `Found ${manifestPaths.length} ${COVERAGE_MANIFEST_FILENAME} files under "${input.inputLabel}"; run a single skill directory to upload coverage.`;
     if (input.requireManifest) {
       input.writeStderr(renderRunConfigErrorMessage(input.inputLabel, msg));
       throw new CommanderError(configErrorExitCode, 'dynobox.coverage', msg);

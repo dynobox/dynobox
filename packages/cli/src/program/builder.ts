@@ -106,7 +106,7 @@ export function buildProgram(input: BuildProgramInput): Command {
     )
     .option(
       '--upload-coverage',
-      'upload coverage.json and declared skill docs alongside --save-run',
+      'upload dyno.coverage.json and declared skill docs alongside --save-run',
     )
     .option(
       '--save-all',
