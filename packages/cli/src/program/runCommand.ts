@@ -187,6 +187,22 @@ export async function runCommandAction(
           uploadCoverage: true,
         }
       : commandFlags;
+  if (
+    commandFlags.saveAll === true &&
+    resolveCustomUploadUrl(options.env) !== null
+  ) {
+    writeStderr(
+      renderRunConfigErrorMessage(
+        inputLabel,
+        '--save-all cannot be used with DYNOBOX_UPLOAD_URL.',
+      ),
+    );
+    throw new CommanderError(
+      configErrorExitCode,
+      'dynobox.config',
+      '--save-all cannot be used with DYNOBOX_UPLOAD_URL',
+    );
+  }
   validateUploadTranscriptsFlags(
     effectiveFlags,
     options.env,

@@ -144,6 +144,111 @@ describe('--upload-coverage and --save-all flags', () => {
     expect(result.exitCode).toBe(1);
     expect(stderr.join('')).toContain('No coverage.json found');
   });
+
+  it('rejects --save-all with DYNOBOX_UPLOAD_URL using the --save-all flag name', async () => {
+    const {root, dynoDir} = makeFixtureDir();
+    const stderr: string[] = [];
+    const result = await executeCli(['run', dynoDir, '--save-all'], {
+      env: {
+        HOME: root,
+        DYNOBOX_UPLOAD_URL: 'https://custom.example.test/upload',
+      },
+      writeStdout: () => {},
+      writeStderr: (s) => stderr.push(s),
+    });
+    expect(result.exitCode).toBe(1);
+    expect(stderr.join('')).toContain(
+      '--save-all cannot be used with DYNOBOX_UPLOAD_URL',
+    );
+  });
+
+  it('handles multiple coverage.json manifests and emits drift warnings on valid manifests', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dynobox-multi-cov-'));
+    tempDirs.push(root);
+    mkdirSync(join(root, '.git'));
+
+    for (const skill of ['alpha', 'beta']) {
+      const sDir = join(root, skill);
+      const dDir = join(sDir, 'dyno');
+      mkdirSync(dDir, {recursive: true});
+      writeFileSync(join(sDir, 'SKILL.md'), `# ${skill}\nRule line.\n`);
+      writeFileSync(
+        join(dDir, `${skill}.dyno.mjs`),
+        `export default {
+  name: '[${skill}] test',
+  target: '${skill}',
+  scenarios: [{
+    id: 'one',
+    name: 'one',
+    prompt: 'Do it',
+    assertions: [{ type: 'artifact.exists', path: 'OUT.md' }],
+  }],
+};`,
+      );
+      writeFileSync(
+        join(dDir, 'coverage.json'),
+        JSON.stringify({
+          version: 1,
+          docs: [{id: 'skill', path: '../SKILL.md'}],
+          mappings: [
+            {
+              file: `${skill}.dyno.mjs`,
+              scenarioId: 'one',
+              assertionIndex: 0,
+              refs: [{doc: 'skill', start: 2, end: 2, quote: 'stale quote'}],
+            },
+          ],
+        }),
+      );
+    }
+
+    // Explicit --upload-coverage on multi-skill root fails fast
+    const errExplicit: string[] = [];
+    const explicitRes = await executeCli(
+      ['run', root, '--save-run', '--upload-coverage'],
+      {
+        env: {HOME: root},
+        writeStdout: () => {},
+        writeStderr: (s) => errExplicit.push(s),
+      },
+    );
+    expect(explicitRes.exitCode).toBe(1);
+    expect(errExplicit.join('')).toContain('Found 2 coverage.json files');
+
+    // --save-all on multi-skill root warns and proceeds to auth preflight
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({error: 'unauth'}), {status: 401}),
+      );
+    const errSaveAll: string[] = [];
+    await executeCli(['run', root, '--save-all'], {
+      env: {
+        HOME: root,
+        DYNOBOX_TOKEN: 'tok_test',
+        DYNOBOX_API_URL: 'https://api.example.test',
+      },
+      writeStdout: () => {},
+      writeStderr: (s) => errSaveAll.push(s),
+    });
+    expect(errSaveAll.join('')).toContain('Skipping coverage upload');
+    expect(fetchSpy).toHaveBeenCalled();
+
+    // Single skill with drifted quote emits drift warning and proceeds to auth preflight
+    fetchSpy.mockClear();
+    const errSingle: string[] = [];
+    await executeCli(['run', join(root, 'alpha', 'dyno'), '--save-all'], {
+      env: {
+        HOME: root,
+        DYNOBOX_TOKEN: 'tok_test',
+        DYNOBOX_API_URL: 'https://api.example.test',
+      },
+      writeStdout: () => {},
+      writeStderr: (s) => errSingle.push(s),
+    });
+    expect(errSingle.join('')).toContain('Coverage drift');
+    expect(fetchSpy).toHaveBeenCalled();
+  });
 });
 
 const SAMPLE_BUNDLE: CoverageBundle = {
