@@ -232,7 +232,15 @@ export function loadAndValidateCoverage(
       );
     }
 
-    const content = rawBytes.toString('utf8');
+    let content: string;
+    try {
+      content = new TextDecoder('utf-8', {fatal: true}).decode(rawBytes);
+    } catch {
+      throw new CoverageValidationError(
+        resolvedManifest,
+        `Doc "${doc.id}" is not valid UTF-8 text.`,
+      );
+    }
     const lines = splitDocumentLines(content);
     const sha256 = createHash('sha256').update(rawBytes).digest('hex');
 
@@ -430,7 +438,7 @@ export function loadAndValidateCoverage(
   return {manifestPath: resolvedManifest, bundle, warnings};
 }
 
-const DYNO_FILE_EXT_RE = /\.dyno\.(?:[cm]?[jt]s)$/i;
+const DYNO_FILE_EXT_RE = /\.dyno\.(?:[cm]?[jt]s|ya?ml)$/i;
 
 function isDynoFilePath(filePath: string): boolean {
   return DYNO_FILE_EXT_RE.test(filePath);

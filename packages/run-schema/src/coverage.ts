@@ -22,6 +22,15 @@ export const COVERAGE_LIMITS = {
   assertionIdLength: 512,
 } as const;
 
+export function countCoverageDocLines(content: string): number {
+  if (content.length === 0) return 0;
+  const normalized = content.replace(/\r\n?/g, '\n');
+  const trimmed = normalized.endsWith('\n')
+    ? normalized.slice(0, -1)
+    : normalized;
+  return trimmed.split('\n').length;
+}
+
 const slugPattern = /^[A-Za-z0-9._-]+$/;
 const sha256Pattern = /^[a-f0-9]{64}$/;
 
@@ -182,8 +191,16 @@ export const coverageBundleSchema = z
           path: ['docs', i, 'content'],
         });
       }
+      const actualLineCount = countCoverageDocLines(doc.content);
+      if (doc.lineCount !== actualLineCount) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `Doc "${doc.id}" lineCount (${doc.lineCount}) does not match content (${actualLineCount}).`,
+          path: ['docs', i, 'lineCount'],
+        });
+      }
       totalBytes += bytes;
-      lineCounts.set(doc.id, doc.lineCount);
+      lineCounts.set(doc.id, actualLineCount);
     }
 
     if (totalBytes > COVERAGE_LIMITS.maxTotalBytes) {

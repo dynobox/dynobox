@@ -1,4 +1,10 @@
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -334,6 +340,51 @@ describe('coverage loader and validator', () => {
     expect(() =>
       loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
     ).toThrow(/disagrees with assertionIndex/);
+
+    // Escaping mapping.file via symlink outside rootDir
+    const outsideDyno = join(tmpdir(), `outside-${Date.now()}.dyno.mjs`);
+    writeFileSync(outsideDyno, 'export default {};');
+    const escapeLink = join(dynoDir, 'escape.dyno.mjs');
+    symlinkSync(outsideDyno, escapeLink);
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'escape.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 1, end: 1}],
+          },
+        ],
+      }),
+    );
+    try {
+      expect(() =>
+        loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+      ).toThrow(/escapes the repository root/);
+    } finally {
+      rmSync(outsideDyno, {force: true});
+    }
+
+    // Invalid UTF-8 bytes without NUL are rejected
+    writeFileSync(
+      join(root, 'skills', 'demo', 'BAD.md'),
+      Buffer.from([0xff, 0xfe, 0x41]),
+    );
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'bad', path: '../BAD.md'}],
+        mappings: [],
+      }),
+    );
+    expect(() =>
+      loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+    ).toThrow(/not valid UTF-8/);
   });
 
   it('surfaces coverage errors and warnings in validate --reporter json', async () => {
@@ -379,5 +430,39 @@ describe('coverage loader and validator', () => {
     expect((covRecord!['error'] as {message: string}).message).toContain(
       'out of bounds',
     );
+
+    // Drift warning surfaced in JSON summary
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 5, end: 5, quote: 'drifted text'}],
+          },
+        ],
+      }),
+    );
+    let warnStdout = '';
+    await validateCommandAction({
+      configPath: dynoDir,
+      commandFlags: {reporter: 'json'},
+      writeStdout: (chunk) => {
+        warnStdout += chunk;
+      },
+      writeStderr: () => {},
+    });
+    const warnRecords = warnStdout
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const summary = warnRecords.find((r) => r['type'] === 'summary');
+    expect(summary?.['warnings']).toEqual([
+      expect.stringContaining('Coverage drift'),
+    ]);
   });
 });
