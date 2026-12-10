@@ -77,9 +77,9 @@ afterEach(() => {
 });
 
 describe('coverage loader and validator', () => {
-  it('discovers, validates, and hydrates a valid coverage.json manifest', async () => {
+  it('discovers, validates, and hydrates a valid dyno.coverage.json manifest', async () => {
     const {root, dynoDir, dynoPath} = makeTempSkillDir();
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -120,11 +120,21 @@ describe('coverage loader and validator', () => {
     expect(loaded.bundle.mappings[1]!.assertionIndex).toBe(1);
   });
 
+  it('ignores a plain coverage.json written by other tools', () => {
+    const {dynoDir, dynoPath} = makeTempSkillDir();
+    // e.g. coverage.py `coverage json` output
+    writeFileSync(
+      join(dynoDir, 'coverage.json'),
+      JSON.stringify({meta: {format: 3}, files: {}, totals: {}}),
+    );
+    expect(findCoverageManifests([dynoPath])).toEqual([]);
+  });
+
   it('rejects paths escaping the repository root', async () => {
     const {root, dynoDir, dynoPath} = makeTempSkillDir();
     const outsidePath = join(tmpdir(), 'outside-doc.md');
     writeFileSync(outsidePath, 'secret');
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -142,7 +152,7 @@ describe('coverage loader and validator', () => {
 
   it('rejects out-of-bounds line ranges and unknown assertion targets', async () => {
     const {root, dynoDir, dynoPath} = makeTempSkillDir();
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -186,7 +196,7 @@ describe('coverage loader and validator', () => {
 
   it('emits a drift warning when a ref quote does not match the lines', async () => {
     const {root, dynoDir, dynoPath} = makeTempSkillDir();
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -217,7 +227,7 @@ describe('coverage loader and validator', () => {
       join(dynoDir, 'other.dyno.mjs'),
       `export default { name: '[demo] other', target: 'demo', scenarios: [] };`,
     );
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -252,7 +262,7 @@ describe('coverage loader and validator', () => {
   it('normalizes trailing newlines and CRLF line endings for line counts and quote checks', async () => {
     const {root, dynoDir, dynoPath, skillPath} = makeTempSkillDir();
     writeFileSync(skillPath, 'line 1\r\nline 2\r\n');
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -299,7 +309,7 @@ describe('coverage loader and validator', () => {
 
   it('rejects non-dyno mapping.file, escaping mapping.file, and mismatched assertionId/assertionIndex', async () => {
     const {root, dynoDir, dynoPath} = makeTempSkillDir();
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     const {compiled} = await compileDynos([dynoPath], {cwd: root});
 
     writeFileSync(
@@ -389,7 +399,7 @@ describe('coverage loader and validator', () => {
 
   it('reports coverage errors apart from dyno files in validate output', async () => {
     const {dynoDir, dynoPath} = makeTempSkillDir();
-    const manifestPath = join(dynoDir, 'coverage.json');
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
     writeFileSync(
       manifestPath,
       JSON.stringify({
@@ -514,15 +524,15 @@ describe('coverage loader and validator', () => {
       });
 
     // Not next to a dyno file: ignored even when its directory is the input.
-    writeFileSync(join(skillDir, 'coverage.json'), badManifest);
+    writeFileSync(join(skillDir, 'dyno.coverage.json'), badManifest);
     for (const configPath of [root, skillDir]) {
       await expect(validate(configPath)).resolves.toBeUndefined();
     }
 
     // Next to the dyno file: checked for every input path.
-    rmSync(join(skillDir, 'coverage.json'));
+    rmSync(join(skillDir, 'dyno.coverage.json'));
     writeFileSync(
-      join(dynoDir, 'coverage.json'),
+      join(dynoDir, 'dyno.coverage.json'),
       badManifest
         .replace('"SKILL.md"', '"../SKILL.md"')
         .replace('"dyno/demo.dyno.mjs"', '"demo.dyno.mjs"'),

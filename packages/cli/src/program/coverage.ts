@@ -1,5 +1,5 @@
 /**
- * Discover, validate, and hydrate `coverage.json` skill coverage manifests
+ * Discover, validate, and hydrate `dyno.coverage.json` skill coverage manifests
  * against compiled dyno IR.
  */
 
@@ -21,7 +21,7 @@ import type {IrScenario} from '@dynobox/sdk/ir';
 
 import type {DynoCompileSuccess} from './compileDynos.js';
 
-export const COVERAGE_MANIFEST_FILENAME = 'coverage.json';
+export const COVERAGE_MANIFEST_FILENAME = 'dyno.coverage.json';
 
 export class CoverageValidationError extends Error {
   readonly filePath: string;
@@ -95,7 +95,7 @@ export function findCoverageManifest(
 }
 
 /**
- * Load and validate a `coverage.json` manifest against compiled dynos,
+ * Load and validate a `dyno.coverage.json` manifest against compiled dynos,
  * returning a `CoverageBundle` ready for local rendering or dashboard upload.
  */
 export function loadAndValidateCoverage(
@@ -353,7 +353,7 @@ function resolveContainedFile(input: {
   if (isAbsolute(input.relPath)) {
     throw new CoverageValidationError(
       input.manifestPath,
-      `${input.subject} path must be relative to coverage.json: "${input.relPath}".`,
+      `${input.subject} path must be relative to ${COVERAGE_MANIFEST_FILENAME}: "${input.relPath}".`,
     );
   }
 
