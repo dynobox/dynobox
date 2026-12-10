@@ -69,7 +69,7 @@ export {
   summarizeRunResults,
 } from './summary.js';
 export {
-  collectValidatedPaths,
   renderJsonValidateOutput,
+  type ValidateCoverageResult,
 } from './validateReporter.js';
 export {describeWarning, renderWarningDetails} from './warnings.js';

@@ -5,9 +5,9 @@ import {resolve} from 'node:path';
 import {CommanderError} from 'commander';
 
 import {
-  collectValidatedPaths,
   renderConfigErrorMessage,
   renderJsonValidateOutput,
+  type ValidateCoverageResult,
 } from '../render/index.js';
 import {
   colorStatus,
@@ -71,6 +71,7 @@ export async function validateCommandAction(
       writeStderr,
     });
   const result = await compileDynos(filePaths);
+  const coverageErrors: {filePath: string; message: string}[] = [];
   const coverageWarnings: string[] = [];
   if (result.errors.length === 0 && result.compiled.length > 0) {
     const manifestPaths = findCoverageManifests(filePaths);
@@ -80,7 +81,7 @@ export async function validateCommandAction(
         coverageWarnings.push(...loaded.warnings);
       } catch (error) {
         if (error instanceof CoverageValidationError) {
-          result.errors.push({
+          coverageErrors.push({
             filePath: error.filePath,
             message: error.message,
           });
@@ -90,14 +91,18 @@ export async function validateCommandAction(
       }
     }
   }
+  const coverage: ValidateCoverageResult = {
+    errors: coverageErrors,
+    warnings: coverageWarnings,
+  };
 
   if (reporter === 'json') {
-    writeStdout(renderJsonValidateOutput(result, filePaths, coverageWarnings));
+    writeStdout(renderJsonValidateOutput(result, filePaths, coverage));
   } else {
-    for (const warning of coverageWarnings) {
+    for (const warning of coverage.warnings) {
       writeStderr(`warning: ${warning}\n`);
     }
-    for (const error of result.errors) {
+    for (const error of [...result.errors, ...coverage.errors]) {
       writeStderr(
         renderConfigErrorMessage('validate', error.filePath, error.message),
       );
@@ -113,10 +118,10 @@ export async function validateCommandAction(
     } else if (ctx.mode === 'verbose' || ctx.mode === 'debug') {
       writeStdout(renderVerboseValidateMetadata(resolvedInputPath, undefined));
     }
-    writeStdout(renderTextValidateOutput(result, filePaths, ctx));
+    writeStdout(renderTextValidateOutput(result, filePaths, coverage, ctx));
   }
 
-  if (result.errors.length > 0) {
+  if (result.errors.length > 0 || coverage.errors.length > 0) {
     throw new CommanderError(
       configErrorExitCode,
       'dynobox.config',
@@ -197,31 +202,36 @@ function discoveryErrorMessage(error: unknown): string {
 function renderTextValidateOutput(
   result: CompileDynosResult,
   filePaths: readonly string[],
+  coverage: ValidateCoverageResult,
   ctx: RenderContext,
 ): string {
   const valid = result.compiled.length;
-  const invalid = result.errors.length;
+  const failures = [
+    ...(result.errors.length > 0 ? [`${result.errors.length} failed`] : []),
+    ...(coverage.errors.length > 0
+      ? [`${coverage.errors.length} coverage manifest(s) failed`]
+      : []),
+  ];
   const summary =
-    invalid === 0
+    failures.length === 0
       ? `Validated ${valid} dyno file(s).\n`
-      : `Validated ${valid} dyno file(s); ${invalid} failed.\n`;
+      : `Validated ${valid} dyno file(s); ${failures.join('; ')}.\n`;
   if (filePaths.length === 0) return summary;
-
-  const allPaths = collectValidatedPaths(filePaths, result.errors);
 
   const compiledByPath = new Map(
     result.compiled.map((entry) => [entry.filePath, entry]),
   );
-  const rows = allPaths.map((filePath) => {
-    const compiled = compiledByPath.get(filePath);
-    const status = compiled === undefined ? 'fail' : 'pass';
-    const detail =
-      compiled === undefined
-        ? 'invalid'
-        : `${compiled.ir.scenarios.length} scenario(s)`;
-    const icon = colorStatus(ctx, symbol(ctx, status), status);
-    return `  ${icon}  ${displayPath(filePath)}   ${detail}\n`;
-  });
+  const row = (status: 'pass' | 'fail', filePath: string, detail: string) =>
+    `  ${colorStatus(ctx, symbol(ctx, status), status)}  ${displayPath(filePath)}   ${detail}\n`;
+  const rows = [
+    ...filePaths.map((filePath) => {
+      const compiled = compiledByPath.get(filePath);
+      return compiled === undefined
+        ? row('fail', filePath, 'invalid')
+        : row('pass', filePath, `${compiled.ir.scenarios.length} scenario(s)`);
+    }),
+    ...coverage.errors.map((error) => row('fail', error.filePath, 'invalid')),
+  ];
 
   return `${rows.join('')}\n${summary}`;
 }

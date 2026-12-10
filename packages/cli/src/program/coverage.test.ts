@@ -387,7 +387,7 @@ describe('coverage loader and validator', () => {
     ).toThrow(/not valid UTF-8/);
   });
 
-  it('surfaces coverage errors and warnings in validate --reporter json', async () => {
+  it('reports coverage errors apart from dyno files in validate output', async () => {
     const {dynoDir, dynoPath} = makeTempSkillDir();
     const manifestPath = join(dynoDir, 'coverage.json');
     writeFileSync(
@@ -426,9 +426,33 @@ describe('coverage loader and validator', () => {
       .map((line) => JSON.parse(line) as Record<string, unknown>);
     const covRecord = records.find((r) => r['filePath'] === manifestPath);
     expect(covRecord).toBeDefined();
+    expect(covRecord!['type']).toBe('coverage');
     expect(covRecord!['status']).toBe('invalid');
     expect((covRecord!['error'] as {message: string}).message).toContain(
       'out of bounds',
+    );
+    expect(records.filter((r) => r['type'] === 'file')).toEqual([
+      expect.objectContaining({filePath: dynoPath, status: 'valid'}),
+    ]);
+    expect(records.find((r) => r['type'] === 'summary')).toMatchObject({
+      status: 'failed',
+      totals: {files: 1, valid: 1, invalid: 0},
+      coverage: {invalid: 1},
+    });
+
+    let textStdout = '';
+    await expect(
+      validateCommandAction({
+        configPath: dynoDir,
+        commandFlags: {},
+        writeStdout: (chunk) => {
+          textStdout += chunk;
+        },
+        writeStderr: () => {},
+      }),
+    ).rejects.toThrow('validation failed');
+    expect(textStdout).toContain(
+      'Validated 1 dyno file(s); 1 coverage manifest(s) failed.',
     );
 
     // Drift warning surfaced in JSON summary
