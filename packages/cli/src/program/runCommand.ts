@@ -64,6 +64,11 @@ import {unique} from '../util/unique.js';
 import {resolveAuthToken} from './auth.js';
 import {compileDynos, type DynoCompileSuccess} from './compileDynos.js';
 import {
+  CoverageValidationError,
+  findCoverageManifest,
+  loadAndValidateCoverage,
+} from './coverage.js';
+import {
   discoverDynos,
   type DiscoverDynosResult,
   DYNO_FILE_SUFFIXES,
@@ -109,6 +114,8 @@ export type RunCommandFlags = {
   reporter?: string;
   saveRun?: boolean;
   uploadTranscripts?: boolean;
+  uploadCoverage?: boolean;
+  saveAll?: boolean;
   scenario?: string[];
   iterations?: string;
   timeout?: string;
@@ -171,8 +178,23 @@ export async function runCommandAction(
     writeStderr,
   );
   const scenarioPatterns = validateScenarioFilters(commandFlags.scenario);
+  const effectiveFlags: RunCommandFlags =
+    commandFlags.saveAll === true
+      ? {
+          ...commandFlags,
+          saveRun: true,
+          uploadTranscripts: true,
+          uploadCoverage: true,
+        }
+      : commandFlags;
   validateUploadTranscriptsFlags(
-    commandFlags,
+    effectiveFlags,
+    options.env,
+    inputLabel,
+    writeStderr,
+  );
+  validateUploadCoverageFlags(
+    effectiveFlags,
     options.env,
     inputLabel,
     writeStderr,
@@ -256,9 +278,19 @@ export async function runCommandAction(
   }
   const nodeWarning = httpMockNodeWarning(jobs);
   if (nodeWarning !== undefined) writeStderr(nodeWarning);
+  const coverageBundle = resolveCoverageForUpload({
+    uploadCoverage: effectiveFlags.uploadCoverage === true,
+    requireManifest: commandFlags.uploadCoverage === true,
+    resolvedInputPath,
+    filePaths: files,
+    compiled,
+    inputLabel,
+    writeStderr,
+  });
+
   // Check upload authentication before setup or harness execution.
   if (
-    commandFlags.saveRun === true &&
+    effectiveFlags.saveRun === true &&
     resolveCustomUploadUrl(options.env) === null
   ) {
     await validateSaveRunAuth({inputLabel, env: options.env, writeStderr});
@@ -340,7 +372,7 @@ export async function runCommandAction(
         results,
         iterations,
         passed: !runFailed,
-        saveRun: commandFlags.saveRun === true,
+        saveRun: effectiveFlags.saveRun === true,
       }),
     );
 
@@ -349,7 +381,7 @@ export async function runCommandAction(
     process.off('SIGINT', interrupt);
     process.off('SIGTERM', terminate);
 
-    if (commandFlags.saveRun === true) {
+    if (effectiveFlags.saveRun === true) {
       await uploadRun({
         dynos: dynoGroups
           .filter(({jobs: dynoJobs}) => dynoJobs.length > 0)
@@ -362,9 +394,10 @@ export async function runCommandAction(
         results,
         runFailed,
         inputPath: inputLabel,
-        ...(commandFlags.uploadTranscripts === true
+        ...(effectiveFlags.uploadTranscripts === true
           ? {uploadTranscripts: true}
           : {}),
+        ...(coverageBundle === undefined ? {} : {coverageBundle}),
         ...(options.env === undefined ? {} : {env: options.env}),
         writeStderr,
       });
@@ -419,6 +452,91 @@ function validateUploadTranscriptsFlags(
       'dynobox.config',
       '--upload-transcripts cannot be used with DYNOBOX_UPLOAD_URL',
     );
+  }
+}
+
+function validateUploadCoverageFlags(
+  commandFlags: RunCommandFlags,
+  env: ExecuteCliOptions['env'],
+  inputLabel: string,
+  writeStderr: OutputWriter,
+): void {
+  if (commandFlags.uploadCoverage !== true) return;
+
+  if (commandFlags.saveRun !== true) {
+    writeStderr(
+      renderRunConfigErrorMessage(
+        inputLabel,
+        '--upload-coverage requires --save-run.',
+      ),
+    );
+    throw new CommanderError(
+      configErrorExitCode,
+      'dynobox.config',
+      '--upload-coverage requires --save-run',
+    );
+  }
+
+  if (resolveCustomUploadUrl(env) !== null) {
+    writeStderr(
+      renderRunConfigErrorMessage(
+        inputLabel,
+        '--upload-coverage cannot be used with DYNOBOX_UPLOAD_URL.',
+      ),
+    );
+    throw new CommanderError(
+      configErrorExitCode,
+      'dynobox.config',
+      '--upload-coverage cannot be used with DYNOBOX_UPLOAD_URL',
+    );
+  }
+}
+
+function resolveCoverageForUpload(input: {
+  uploadCoverage: boolean;
+  requireManifest: boolean;
+  resolvedInputPath: string;
+  filePaths: readonly string[];
+  compiled: readonly DynoCompileSuccess[];
+  inputLabel: string;
+  writeStderr: OutputWriter;
+}) {
+  if (!input.uploadCoverage) return undefined;
+
+  const manifestPath = findCoverageManifest(
+    input.resolvedInputPath,
+    input.filePaths,
+  );
+  if (manifestPath === undefined) {
+    if (input.requireManifest) {
+      const msg = `No coverage.json found for "${input.inputLabel}".`;
+      input.writeStderr(renderRunConfigErrorMessage(input.inputLabel, msg));
+      throw new CommanderError(configErrorExitCode, 'dynobox.coverage', msg);
+    }
+    input.writeStderr(
+      'warning: no coverage.json found; skipping coverage upload.\n',
+    );
+    return undefined;
+  }
+
+  try {
+    const loaded = loadAndValidateCoverage(manifestPath, input.compiled);
+    for (const warning of loaded.warnings) {
+      input.writeStderr(`warning: ${warning}\n`);
+    }
+    return loaded.bundle;
+  } catch (error) {
+    if (error instanceof CoverageValidationError) {
+      input.writeStderr(
+        renderRunConfigErrorMessage(error.filePath, error.message),
+      );
+      throw new CommanderError(
+        configErrorExitCode,
+        'dynobox.coverage',
+        error.message,
+      );
+    }
+    throw error;
   }
 }
 
