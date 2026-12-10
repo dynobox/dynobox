@@ -68,5 +68,8 @@ export {
   type RunSummaryTotals,
   summarizeRunResults,
 } from './summary.js';
-export {renderJsonValidateOutput} from './validateReporter.js';
+export {
+  renderJsonValidateOutput,
+  type ValidateCoverageResult,
+} from './validateReporter.js';
 export {describeWarning, renderWarningDetails} from './warnings.js';
