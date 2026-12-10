@@ -51,18 +51,13 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
     {refs: CoverageRef[]; notes: Set<string>}
   >();
   for (const m of bundle.mappings) {
-    const existing = mappingByAssertionId.get(m.compiledAssertionId);
-    if (existing === undefined) {
-      const notes = new Set<string>();
-      if (m.note !== undefined) notes.add(m.note);
-      mappingByAssertionId.set(m.compiledAssertionId, {
-        refs: [...m.refs],
-        notes,
-      });
-    } else {
-      existing.refs.push(...m.refs);
-      if (m.note !== undefined) existing.notes.add(m.note);
+    let entry = mappingByAssertionId.get(m.compiledAssertionId);
+    if (entry === undefined) {
+      entry = {refs: [], notes: new Set<string>()};
+      mappingByAssertionId.set(m.compiledAssertionId, entry);
     }
+    entry.refs.push(...m.refs);
+    if (m.note !== undefined && m.note.length > 0) entry.notes.add(m.note);
   }
 
   const tree: CoverageTreeFile[] = [];
@@ -110,7 +105,6 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
 
   const payload = {
     title: bundle.title,
-    skillName: bundle.skillName,
     docs: bundle.docs.map((d) => ({
       id: d.id,
       label: d.label,
@@ -209,7 +203,7 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
   .md-codeblock .code-line.covered { background: rgba(245,158,11,0.22); border-left: 3px solid #f59e0b; padding-left: 11px; cursor: pointer; }
   .md-codeblock .code-line.active-hit { background: rgba(59,130,246,0.38); border-left: 3px solid #60a5fa; padding-left: 11px; }
   .cov-span { background: var(--cov-bg); border-bottom: 2px solid var(--cov-border); border-radius: 3px; padding: 0 2px; cursor: pointer; }
-  .cov-span:hover, .cov-span.hover-preview { background: var(--cov-hover); }
+  .cov-span:hover { background: var(--cov-hover); }
   .cov-span.active-hit { background: var(--active-bg); border-bottom-color: var(--active-border); }
   .raw-doc { font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); }
   .raw-line { display: grid; grid-template-columns: 48px 1fr auto; align-items: baseline; padding: 0 10px 0 0; border-left: 3px solid transparent; }
@@ -238,7 +232,7 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
   .count-pill { font-size: 10.5px; color: var(--text-muted); background: var(--bg-elev); padding: 1px 6px; border-radius: 999px; }
   .scen-prompt { font-size: 11.5px; color: var(--text-muted); margin: 2px 0 6px; padding: 5px 8px; border-left: 2px solid var(--border-strong); background: var(--bg); }
   .tree-assert { padding: 6px 8px; margin-bottom: 4px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg); cursor: pointer; }
-  .tree-assert:hover, .tree-assert.hover-preview { border-color: var(--cov-border); background: var(--cov-bg); }
+  .tree-assert:hover { border-color: var(--cov-border); background: var(--cov-bg); }
   .tree-assert.selected { border-color: var(--active-border); background: var(--active-bg); }
   .assert-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
   .kind-pill { font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px; text-transform: uppercase; background: var(--bg-elev); color: var(--text-muted); }
@@ -280,10 +274,8 @@ const DATA = ${safeJson};
 const docById = new Map(DATA.docs.map(d => [d.id, d]));
 const assertionById = new Map();
 const scenarioById = new Map();
-const fileById = new Map();
 const lineToAssertions = new Map();
 for (const f of DATA.tree) {
-  fileById.set(f.id, f);
   for (const s of f.scenarios) {
     s.fileId = f.id;
     scenarioById.set(s.id, s);
@@ -303,7 +295,7 @@ for (const f of DATA.tree) {
     }
   }
 }
-const state = { mode: "rendered", selectedAssertionIds: new Set(), selectedNode: null, filterAssertionIds: null, filterSourceLabel: "", search: "", openFiles: new Set(DATA.tree.map(f => f.id)), openScenarios: new Set() };
+const state = { mode: "rendered", selectedAssertionIds: new Set(), selectedAssertionId: null, filterAssertionIds: null, filterSourceLabel: "", search: "", openFiles: new Set(DATA.tree.map(f => f.id)), openScenarios: new Set() };
 const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 function renderInline(t) {
   const toks = [];
@@ -318,7 +310,7 @@ function splitLines(text) {
 function aidsFor(d, ln) { const s = lineToAssertions.get(d)?.get(ln); return s ? Array.from(s) : []; }
 function wrapLine(d, ln, html) {
   const aids = aidsFor(d, ln);
-  return aids.length ? '<span class="cov-span" data-doc="'+esc(d)+'" data-line="'+ln+'" data-aids="'+esc(aids.join(","))+'">'+html+"</span>" : '<span data-doc="'+esc(d)+'" data-line="'+ln+'">'+html+"</span>";
+  return aids.length ? '<span class="cov-span" data-doc="'+esc(d)+'" data-line="'+ln+'">'+html+"</span>" : '<span data-doc="'+esc(d)+'" data-line="'+ln+'">'+html+"</span>";
 }
 function renderMd(d, text) {
   const lines = splitLines(text);
@@ -332,7 +324,7 @@ function renderMd(d, text) {
       let j = i + 1;
       while (j < lines.length && !lines[j].trim().startsWith("\`\`\`")) {
         const aids = aidsFor(d, j + 1);
-        out.push('<span class="'+(aids.length?"code-line covered":"code-line")+'" data-doc="'+esc(d)+'" data-line="'+(j+1)+'"'+(aids.length?' data-aids="'+esc(aids.join(","))+'"':"")+">"+(esc(lines[j])||" ")+"</span>");
+        out.push('<span class="'+(aids.length?"code-line covered":"code-line")+'" data-doc="'+esc(d)+'" data-line="'+(j+1)+'">'+(esc(lines[j])||" ")+"</span>");
         j++;
       }
       out.push("</div>");
@@ -364,7 +356,7 @@ function renderMd(d, text) {
 function renderRaw(d, text) {
   return '<div class="raw-doc">' + splitLines(text).map((l, idx) => {
     const ln = idx + 1, aids = aidsFor(d, ln);
-    return '<div class="'+(aids.length?"raw-line covered":"raw-line")+'" data-doc="'+esc(d)+'" data-line="'+ln+'"'+(aids.length?' data-aids="'+esc(aids.join(","))+'"':"")+'><span class="ln">'+ln+'</span><span class="txt">'+(esc(l)||" ")+'</span>'+(aids.length?'<span class="badge">'+aids.length+"</span>":"")+"</div>";
+    return '<div class="'+(aids.length?"raw-line covered":"raw-line")+'" data-doc="'+esc(d)+'" data-line="'+ln+'"><span class="ln">'+ln+'</span><span class="txt">'+(esc(l)||" ")+'</span>'+(aids.length?'<span class="badge">'+aids.length+"</span>":"")+"</div>";
   }).join("") + "</div>";
 }
 function renderDocs() {
@@ -412,7 +404,7 @@ function renderTree() {
       const as = s.assertions.filter(a => (!state.filterAssertionIds || state.filterAssertionIds.has(a.id)) && (!q || [f.file,s.name,a.code,a.note||""].some(x => x.toLowerCase().includes(q))));
       if (!as.length) return "";
       const open = state.openScenarios.has(s.id) || Boolean(state.filterAssertionIds) || Boolean(q);
-      return '<div class="tree-scen '+(open?"open":"")+'" data-sid="'+esc(s.id)+'"><div class="tree-scen-head" data-sid="'+esc(s.id)+'"><span class="chev">▶</span><span class="scen-name">'+esc(s.name)+'</span></div><div class="tree-scen-body"><div class="scen-prompt">'+esc(s.prompt)+'</div>'+as.map(a => '<div class="tree-assert '+(state.selectedNode?.id===a.id?"selected":"")+'" data-aid="'+esc(a.id)+'"><div class="assert-top"><span class="kind-pill">'+esc(a.kind)+'</span><span class="line-refs">'+a.refs.map(r=>esc(r.doc)+":"+r.start+(r.end>r.start?"–"+r.end:"")).join(", ")+'</span></div><div class="assert-code">'+esc(a.code)+'</div>'+(a.note?'<div class="assert-note">'+esc(a.note)+'</div>':"")+"</div>").join("")+"</div></div>";
+      return '<div class="tree-scen '+(open?"open":"")+'" data-sid="'+esc(s.id)+'"><div class="tree-scen-head" data-sid="'+esc(s.id)+'"><span class="chev">▶</span><span class="scen-name">'+esc(s.name)+'</span></div><div class="tree-scen-body"><div class="scen-prompt">'+esc(s.prompt)+'</div>'+as.map(a => '<div class="tree-assert '+(state.selectedAssertionId===a.id?"selected":"")+'" data-aid="'+esc(a.id)+'"><div class="assert-top"><span class="kind-pill">'+esc(a.kind)+'</span><span class="line-refs">'+a.refs.map(r=>esc(r.doc)+":"+r.start+(r.end>r.start?"–"+r.end:"")).join(", ")+'</span></div><div class="assert-code">'+esc(a.code)+'</div>'+(a.note?'<div class="assert-note">'+esc(a.note)+'</div>':"")+"</div>").join("")+"</div></div>";
     }).filter(Boolean).join("");
     if (!scens) return "";
     const open = state.openFiles.has(f.id) || Boolean(state.filterAssertionIds) || Boolean(q);
@@ -421,23 +413,26 @@ function renderTree() {
   document.getElementById("treeContainer").innerHTML = html || '<div style="padding:20px;text-align:center;color:var(--text-muted)">No matches.</div>';
 }
 document.getElementById("leftScroll").addEventListener("click", e => {
-  const t = e.target.closest("[data-aids]");
+  const t = e.target.closest(".cov-span, .covered");
   if (!t) return;
-  const aids = t.getAttribute("data-aids").split(",").filter(Boolean);
+  const docId = t.getAttribute("data-doc");
+  const ln = Number(t.getAttribute("data-line"));
+  const aids = aidsFor(docId, ln);
+  if (!aids.length) return;
   if (aids.length === 1) {
     const a = assertionById.get(aids[0]);
     if (!a) return;
     state.filterAssertionIds = null;
     state.openFiles.add(a.fileId);
     state.openScenarios.add(a.scenarioId);
-    state.selectedNode = { type: "assertion", id: a.id };
+    state.selectedAssertionId = a.id;
     state.selectedAssertionIds = new Set([a.id]);
     renderTree(); syncLeft();
     document.querySelector('.tree-assert[data-aid="'+CSS.escape(a.id)+'"]')?.scrollIntoView({ behavior: "smooth", block: "center" });
   } else {
     state.filterAssertionIds = new Set(aids);
-    state.filterSourceLabel = (docById.get(t.getAttribute("data-doc"))?.label||"") + " L" + t.getAttribute("data-line");
-    state.selectedNode = null;
+    state.filterSourceLabel = (docById.get(docId)?.label||"") + " L" + ln;
+    state.selectedAssertionId = null;
     state.selectedAssertionIds = new Set(aids);
     renderTree(); syncLeft();
   }
@@ -446,7 +441,7 @@ document.getElementById("treeContainer").addEventListener("click", e => {
   const ae = e.target.closest(".tree-assert");
   if (ae) {
     const id = ae.getAttribute("data-aid");
-    state.selectedNode = { type: "assertion", id };
+    state.selectedAssertionId = id;
     state.selectedAssertionIds = new Set([id]);
     renderTree(); syncLeft(); scrollLeftTo([id]);
     return;
@@ -457,7 +452,7 @@ document.getElementById("treeContainer").addEventListener("click", e => {
     const s = scenarioById.get(sid);
     if (!s) return;
     state.openScenarios.has(sid) ? state.openScenarios.delete(sid) : state.openScenarios.add(sid);
-    state.selectedNode = { type: "scenario", id: sid };
+    state.selectedAssertionId = null;
     state.selectedAssertionIds = new Set(s.assertions.map(a => a.id));
     renderTree(); syncLeft(); scrollLeftTo(Array.from(state.selectedAssertionIds));
     return;
@@ -476,8 +471,8 @@ btnModeRawEl.addEventListener("click", () => { state.mode = "raw"; btnModeRawEl.
 document.getElementById("btnTheme").addEventListener("click", () => { document.documentElement.setAttribute("data-theme", document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark"); });
 document.getElementById("btnExpandAll").addEventListener("click", () => { for (const f of DATA.tree) { state.openFiles.add(f.id); for (const s of f.scenarios) state.openScenarios.add(s.id); } renderTree(); });
 document.getElementById("btnCollapseAll").addEventListener("click", () => { state.openFiles.clear(); state.openScenarios.clear(); renderTree(); });
-document.getElementById("btnClearSel").addEventListener("click", () => { state.selectedNode = null; state.selectedAssertionIds.clear(); state.filterAssertionIds = null; state.search = ""; document.getElementById("searchInput").value = ""; renderTree(); syncLeft(); });
-document.getElementById("btnClearFilter").addEventListener("click", () => { state.filterAssertionIds = null; state.selectedAssertionIds.clear(); renderTree(); syncLeft(); });
+document.getElementById("btnClearSel").addEventListener("click", () => { state.selectedAssertionId = null; state.selectedAssertionIds.clear(); state.filterAssertionIds = null; state.search = ""; document.getElementById("searchInput").value = ""; renderTree(); syncLeft(); });
+document.getElementById("btnClearFilter").addEventListener("click", () => { state.filterAssertionIds = null; state.selectedAssertionId = null; state.selectedAssertionIds.clear(); renderTree(); syncLeft(); });
 document.getElementById("searchInput").addEventListener("input", e => { state.search = e.target.value.trim(); renderTree(); });
 const totalCoveredLines = Array.from(lineToAssertions.values()).reduce((sum, m) => sum + m.size, 0);
 document.getElementById("pageTitle").textContent = DATA.title;
