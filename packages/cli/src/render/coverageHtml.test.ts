@@ -1,0 +1,80 @@
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+import {afterEach, describe, expect, it} from 'vitest';
+
+import {compileDynos} from '../program/compileDynos.js';
+import {loadAndValidateCoverage} from '../program/coverage.js';
+import {renderCoverageHtml} from './coverageHtml.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, {recursive: true, force: true});
+  }
+});
+
+describe('renderCoverageHtml', () => {
+  it('renders self-contained HTML with escaped JSON and hydrated assertions', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-html-'));
+    tempDirs.push(root);
+    mkdirSync(join(root, '.git'));
+    const dynoDir = join(root, 'dyno');
+    mkdirSync(dynoDir);
+    writeFileSync(
+      join(root, 'SKILL.md'),
+      '# Demo\nAlways run </script> safely.\n',
+    );
+    const dynoPath = join(dynoDir, 'demo.dyno.mjs');
+    writeFileSync(
+      dynoPath,
+      `export default {
+  name: '[demo] html',
+  target: 'demo',
+  scenarios: [{
+    id: 'check',
+    name: 'checks artifact',
+    prompt: 'Check it.',
+    assertions: [{ type: 'artifact.exists', path: 'OUT.md' }],
+  }],
+};`,
+    );
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        title: 'Demo Coverage',
+        skillName: 'demo',
+        docs: [{id: 'skill', label: 'SKILL.md', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'check',
+            assertionIndex: 0,
+            note: 'Verifies OUT.md.',
+            refs: [{doc: 'skill', start: 2, end: 2}],
+          },
+        ],
+      }),
+    );
+
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    const loaded = loadAndValidateCoverage(manifestPath, compiled, {
+      rootDir: root,
+    });
+    const html = renderCoverageHtml({
+      manifestPath,
+      bundle: loaded.bundle,
+      compiled,
+    });
+
+    expect(html).toContain('<!DOCTYPE html>');
+    expect(html).toContain('Demo Coverage');
+    expect(html).toContain('artifact.exists');
+    expect(html).toContain('<\\/script>');
+    expect(html).not.toContain('Always run </script>');
+  });
+});

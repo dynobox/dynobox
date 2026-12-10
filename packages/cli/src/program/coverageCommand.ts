@@ -1,0 +1,135 @@
+/** Action handler for `dynobox coverage render [path]`. */
+
+import {spawn} from 'node:child_process';
+import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname, join, resolve} from 'node:path';
+
+import {CommanderError} from 'commander';
+
+import {renderCoverageHtml} from '../render/coverageHtml.js';
+import {renderConfigErrorMessage} from '../render/index.js';
+import {compileDynos} from './compileDynos.js';
+import {
+  CoverageValidationError,
+  findCoverageManifest,
+  loadAndValidateCoverage,
+} from './coverage.js';
+import {discoverDynos} from './discoverDynos.js';
+import type {OutputWriter} from './execute.js';
+import {configErrorExitCode} from './exitCodes.js';
+
+export type CoverageRenderFlags = {
+  coverage?: string;
+  out?: string;
+  open?: boolean;
+  config?: string;
+};
+
+export type CoverageRenderActionInput = {
+  targetPath: string | undefined;
+  commandFlags: CoverageRenderFlags;
+  writeStdout: OutputWriter;
+  writeStderr: OutputWriter;
+  openFile?: (filePath: string) => void;
+};
+
+export async function coverageRenderAction(
+  input: CoverageRenderActionInput,
+): Promise<void> {
+  const {targetPath, commandFlags, writeStdout, writeStderr} = input;
+  const inputLabel = targetPath ?? '.';
+  const resolvedInput = resolve(inputLabel);
+
+  const discovered = await discoverDynos(targetPath, {
+    ...(commandFlags.config === undefined
+      ? {}
+      : {configPath: commandFlags.config}),
+  });
+  const compiledResult = await compileDynos(discovered.files);
+  if (compiledResult.errors.length > 0) {
+    for (const error of compiledResult.errors) {
+      writeStderr(
+        renderConfigErrorMessage('coverage', error.filePath, error.message),
+      );
+    }
+    throw new CommanderError(
+      configErrorExitCode,
+      'dynobox.config',
+      'dyno compilation failed',
+    );
+  }
+
+  const manifestPath = findCoverageManifest(
+    resolvedInput,
+    discovered.files,
+    commandFlags.coverage,
+  );
+  if (manifestPath === undefined) {
+    const msg = `No coverage.json found for "${inputLabel}".`;
+    writeStderr(renderConfigErrorMessage('coverage', inputLabel, msg));
+    throw new CommanderError(configErrorExitCode, 'dynobox.coverage', msg);
+  }
+
+  let loaded;
+  try {
+    loaded = loadAndValidateCoverage(manifestPath, compiledResult.compiled);
+  } catch (error) {
+    if (error instanceof CoverageValidationError) {
+      writeStderr(
+        renderConfigErrorMessage('coverage', error.filePath, error.message),
+      );
+      throw new CommanderError(
+        configErrorExitCode,
+        'dynobox.coverage',
+        error.message,
+      );
+    }
+    throw error;
+  }
+
+  for (const warning of loaded.warnings) {
+    writeStderr(`warning: ${warning}\n`);
+  }
+
+  const html = renderCoverageHtml({
+    manifestPath: loaded.manifestPath,
+    bundle: loaded.bundle,
+    compiled: compiledResult.compiled,
+  });
+
+  const outPath = resolveOutputPath(commandFlags.out, commandFlags.open);
+  mkdirSync(dirname(outPath), {recursive: true});
+  writeFileSync(outPath, html, 'utf8');
+  writeStdout(`Wrote coverage report to ${outPath}\n`);
+
+  if (commandFlags.open === true) {
+    const opener = input.openFile ?? openInBrowser;
+    opener(outPath);
+  }
+}
+
+function resolveOutputPath(
+  explicitOut: string | undefined,
+  shouldOpen: boolean | undefined,
+): string {
+  if (explicitOut !== undefined) return resolve(explicitOut);
+  if (shouldOpen === true) {
+    const dir = mkdtempSync(join(tmpdir(), 'dynobox-coverage-'));
+    return join(dir, 'coverage.html');
+  }
+  return resolve('coverage.html');
+}
+
+function openInBrowser(filePath: string): void {
+  const cmd =
+    process.platform === 'darwin'
+      ? 'open'
+      : process.platform === 'win32'
+        ? 'cmd'
+        : 'xdg-open';
+  const args =
+    process.platform === 'win32' ? ['/c', 'start', '', filePath] : [filePath];
+  const child = spawn(cmd, args, {detached: true, stdio: 'ignore'});
+  child.unref();
+}

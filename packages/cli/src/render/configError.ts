@@ -4,7 +4,7 @@
  */
 
 export function renderConfigErrorMessage(
-  command: 'run' | 'validate',
+  command: 'run' | 'validate' | 'coverage',
   configPath: string,
   message: string,
 ): string {

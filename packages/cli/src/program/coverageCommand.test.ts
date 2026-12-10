@@ -1,0 +1,106 @@
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+import {afterEach, describe, expect, it} from 'vitest';
+
+import {coverageRenderAction} from './coverageCommand.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, {recursive: true, force: true});
+  }
+});
+
+describe('coverageRenderAction', () => {
+  it('renders coverage HTML to --out and invokes opener when --open is set', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-cmd-'));
+    tempDirs.push(root);
+    mkdirSync(join(root, '.git'));
+    const dynoDir = join(root, 'dyno');
+    mkdirSync(dynoDir);
+    writeFileSync(join(root, 'SKILL.md'), '# Skill\nCreate OUT.md.\n');
+    writeFileSync(
+      join(dynoDir, 'sample.dyno.mjs'),
+      `export default {
+  name: '[sample] test',
+  target: 'sample',
+  scenarios: [{
+    id: 'one',
+    name: 'creates OUT.md',
+    prompt: 'Create OUT.md',
+    assertions: [{ type: 'artifact.exists', path: 'OUT.md' }],
+  }],
+};`,
+    );
+    writeFileSync(
+      join(dynoDir, 'coverage.json'),
+      JSON.stringify({
+        version: 1,
+        title: 'Sample Coverage',
+        skillName: 'sample',
+        docs: [{id: 'skill', label: 'SKILL.md', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'sample.dyno.mjs',
+            scenarioId: 'one',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 2, end: 2}],
+          },
+        ],
+      }),
+    );
+
+    const outPath = join(root, 'out', 'index.html');
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const opened: string[] = [];
+
+    await coverageRenderAction({
+      targetPath: dynoDir,
+      commandFlags: {out: outPath, open: true},
+      writeStdout: (s) => stdout.push(s),
+      writeStderr: (s) => stderr.push(s),
+      openFile: (p) => opened.push(p),
+    });
+
+    expect(stderr).toEqual([]);
+    expect(stdout.join('')).toContain(outPath);
+    expect(existsSync(outPath)).toBe(true);
+    expect(readFileSync(outPath, 'utf8')).toContain('Sample Coverage');
+    expect(opened).toEqual([outPath]);
+  });
+
+  it('fails cleanly when no coverage.json is found', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-missing-'));
+    tempDirs.push(root);
+    writeFileSync(
+      join(root, 'sample.dyno.mjs'),
+      `export default {
+  name: '[sample] test',
+  target: 'sample',
+  scenarios: [{ id: 'one', name: 'one', prompt: 'Do it.', assertions: [] }],
+};`,
+    );
+
+    const stderr: string[] = [];
+    await expect(
+      coverageRenderAction({
+        targetPath: root,
+        commandFlags: {},
+        writeStdout: () => {},
+        writeStderr: (s) => stderr.push(s),
+      }),
+    ).rejects.toThrow(/No coverage\.json found/);
+    expect(stderr.join('')).toContain('No coverage.json found');
+  });
+});
