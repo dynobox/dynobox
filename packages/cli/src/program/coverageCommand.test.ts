@@ -116,4 +116,65 @@ describe('coverageRenderAction', () => {
     ).rejects.toThrow(/discovery failed/);
     expect(stderr.join('')).toContain('error:');
   });
+
+  it('supports --coverage override, emits drift warnings, and reports invalid manifests', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-override-'));
+    tempDirs.push(root);
+    mkdirSync(join(root, '.git'));
+    const dynoDir = join(root, 'dyno');
+    mkdirSync(dynoDir);
+    writeFileSync(join(root, 'SKILL.md'), '# Skill\nCreate OUT.md.\n');
+    writeFileSync(
+      join(dynoDir, 'sample.dyno.mjs'),
+      `export default {
+  name: '[sample] test',
+  target: 'sample',
+  scenarios: [{
+    id: 'one',
+    name: 'one',
+    prompt: 'Create OUT.md',
+    assertions: [{ type: 'artifact.exists', path: 'OUT.md' }],
+  }],
+};`,
+    );
+    const customManifest = join(dynoDir, 'custom-coverage.json');
+    writeFileSync(
+      customManifest,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', label: 'SKILL.md', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'sample.dyno.mjs',
+            scenarioId: 'one',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 2, end: 2, quote: 'old quote'}],
+          },
+        ],
+      }),
+    );
+
+    const outPath = join(root, 'report.html');
+    const stderr: string[] = [];
+    await coverageRenderAction({
+      targetPath: dynoDir,
+      commandFlags: {coverage: customManifest, out: outPath},
+      writeStdout: () => {},
+      writeStderr: (s) => stderr.push(s),
+    });
+    expect(existsSync(outPath)).toBe(true);
+    expect(stderr.join('')).toContain('Coverage drift');
+
+    writeFileSync(customManifest, '{bad json');
+    const errOut: string[] = [];
+    await expect(
+      coverageRenderAction({
+        targetPath: dynoDir,
+        commandFlags: {coverage: customManifest, out: outPath},
+        writeStdout: () => {},
+        writeStderr: (s) => errOut.push(s),
+      }),
+    ).rejects.toThrow(/Invalid JSON/);
+    expect(errOut.join('')).toContain('Invalid JSON');
+  });
 });

@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {mkdirSync, mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 import {CommanderError} from 'commander';
 
@@ -143,7 +144,7 @@ function openInBrowser(filePath: string, writeStderr: OutputWriter): void {
         : 'xdg-open';
   const args =
     process.platform === 'win32'
-      ? ['url.dll,FileProtocolHandler', filePath]
+      ? ['url.dll,FileProtocolHandler', pathToFileURL(filePath).href]
       : [filePath];
   const child = spawn(cmd, args, {detached: true, stdio: 'ignore'});
   child.on('error', (error) => {

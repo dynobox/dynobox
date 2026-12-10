@@ -48,25 +48,20 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
 
   const mappingByAssertionId = new Map<
     string,
-    {refs: CoverageRef[]; note?: string}
+    {refs: CoverageRef[]; notes: Set<string>}
   >();
   for (const m of bundle.mappings) {
     const existing = mappingByAssertionId.get(m.compiledAssertionId);
     if (existing === undefined) {
+      const notes = new Set<string>();
+      if (m.note !== undefined) notes.add(m.note);
       mappingByAssertionId.set(m.compiledAssertionId, {
         refs: [...m.refs],
-        ...(m.note === undefined ? {} : {note: m.note}),
+        notes,
       });
     } else {
       existing.refs.push(...m.refs);
-      if (
-        m.note !== undefined &&
-        m.note !== existing.note &&
-        (existing.note === undefined || !existing.note.includes(m.note))
-      ) {
-        existing.note =
-          existing.note === undefined ? m.note : `${existing.note} · ${m.note}`;
-      }
+      if (m.note !== undefined) existing.notes.add(m.note);
     }
   }
 
@@ -83,17 +78,21 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
       for (const assertion of scenario.assertions) {
         const mapping = mappingByAssertionId.get(assertion.id);
         if (mapping === undefined) continue;
+        const note =
+          mapping.notes.size > 0
+            ? Array.from(mapping.notes).join(' · ')
+            : undefined;
         assertions.push({
           id: assertion.id,
           kind: assertionKindBadge(assertion.type),
           code: formatAssertionSummary(assertion),
-          ...(mapping.note === undefined ? {} : {note: mapping.note}),
+          ...(note === undefined ? {} : {note}),
           refs: mapping.refs,
         });
       }
       if (assertions.length === 0) continue;
       scenarios.push({
-        id: scenario.id,
+        id: `file-${fIdx}:${scenario.id}`,
         name: scenario.name,
         prompt: scenario.prompt,
         assertions,
@@ -293,10 +292,12 @@ for (const f of DATA.tree) {
       a.scenarioId = s.id;
       assertionById.set(a.id, a);
       for (const ref of a.refs) {
+        let docLines = lineToAssertions.get(ref.doc);
+        if (!docLines) { docLines = new Map(); lineToAssertions.set(ref.doc, docLines); }
         for (let ln = ref.start; ln <= ref.end; ln++) {
-          const k = ref.doc + ":" + ln;
-          if (!lineToAssertions.has(k)) lineToAssertions.set(k, new Set());
-          lineToAssertions.get(k).add(a.id);
+          let set = docLines.get(ln);
+          if (!set) { set = new Set(); docLines.set(ln, set); }
+          set.add(a.id);
         }
       }
     }
@@ -314,7 +315,7 @@ function splitLines(text) {
   const norm = String(text).replace(/\\r\\n?/g, "\\n");
   return (norm.endsWith("\\n") ? norm.slice(0, -1) : norm).split("\\n");
 }
-function aidsFor(d, ln) { const s = lineToAssertions.get(d+":"+ln); return s ? Array.from(s) : []; }
+function aidsFor(d, ln) { const s = lineToAssertions.get(d)?.get(ln); return s ? Array.from(s) : []; }
 function wrapLine(d, ln, html) {
   const aids = aidsFor(d, ln);
   return aids.length ? '<span class="cov-span" data-doc="'+esc(d)+'" data-line="'+ln+'" data-aids="'+esc(aids.join(","))+'">'+html+"</span>" : '<span data-doc="'+esc(d)+'" data-line="'+ln+'">'+html+"</span>";
@@ -370,7 +371,7 @@ function renderDocs() {
   const left = document.getElementById("leftScroll");
   left.innerHTML = DATA.docs.map(d => {
     const n = splitLines(d.content).length;
-    const cov = Array.from(lineToAssertions.keys()).filter(k => k.startsWith(d.id+":")).length;
+    const cov = lineToAssertions.get(d.id)?.size || 0;
     return '<div class="doc-section"><div class="doc-banner"><span><strong>'+esc(d.label)+"</strong>"+(d.subtitle?" · "+esc(d.subtitle):"")+"</span><span>"+cov+" / "+n+" lines covered</span></div>"+(state.mode==="rendered"?renderMd(d.id,d.content):renderRaw(d.id,d.content))+"</div>";
   }).join("");
   syncLeft();
@@ -391,8 +392,12 @@ function scrollLeftTo(aids) {
   for (const aid of aids) {
     const a = assertionById.get(aid);
     if (!a || !a.refs.length) continue;
-    const el = left.querySelector('[data-doc="'+CSS.escape(a.refs[0].doc)+'"][data-line="'+a.refs[0].start+'"]');
-    if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    for (const r of a.refs) {
+      for (let ln = r.start; ln <= r.end; ln++) {
+        const el = left.querySelector('[data-doc="'+CSS.escape(r.doc)+'"][data-line="'+ln+'"]');
+        if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+      }
+    }
   }
 }
 function renderTree() {
@@ -474,8 +479,9 @@ document.getElementById("btnCollapseAll").addEventListener("click", () => { stat
 document.getElementById("btnClearSel").addEventListener("click", () => { state.selectedNode = null; state.selectedAssertionIds.clear(); state.filterAssertionIds = null; state.search = ""; document.getElementById("searchInput").value = ""; renderTree(); syncLeft(); });
 document.getElementById("btnClearFilter").addEventListener("click", () => { state.filterAssertionIds = null; state.selectedAssertionIds.clear(); renderTree(); syncLeft(); });
 document.getElementById("searchInput").addEventListener("input", e => { state.search = e.target.value.trim(); renderTree(); });
+const totalCoveredLines = Array.from(lineToAssertions.values()).reduce((sum, m) => sum + m.size, 0);
 document.getElementById("pageTitle").textContent = DATA.title;
-document.getElementById("statsPill").textContent = DATA.tree.length + " files · " + scenarioById.size + " scenarios · " + assertionById.size + " assertions · " + lineToAssertions.size + " covered lines";
+document.getElementById("statsPill").textContent = DATA.tree.length + " files · " + scenarioById.size + " scenarios · " + assertionById.size + " assertions · " + totalCoveredLines + " covered lines";
 renderDocs();
 renderTree();
 </script>

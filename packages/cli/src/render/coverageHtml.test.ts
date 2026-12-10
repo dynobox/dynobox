@@ -102,4 +102,61 @@ describe('renderCoverageHtml', () => {
     expect(scriptMatch).not.toBeNull();
     expect(() => new Function(scriptMatch![1]!)).not.toThrow();
   });
+
+  it('scopes scenario IDs per file when multiple dyno files share a scenario id', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-multi-'));
+    tempDirs.push(root);
+    mkdirSync(join(root, '.git'));
+    const dynoDir = join(root, 'dyno');
+    mkdirSync(dynoDir);
+    writeFileSync(join(root, 'SKILL.md'), '# Multi\nLine 2.\n');
+    const aPath = join(dynoDir, 'a.dyno.mjs');
+    const bPath = join(dynoDir, 'b.dyno.mjs');
+    const body = (name: string) => `export default {
+  name: '${name}',
+  target: 'multi',
+  scenarios: [{
+    id: 'shared',
+    name: '${name} scenario',
+    prompt: 'Do it.',
+    assertions: [{ type: 'artifact.exists', path: 'OUT.md' }],
+  }],
+};`;
+    writeFileSync(aPath, body('A'));
+    writeFileSync(bPath, body('B'));
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', label: 'SKILL.md', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'a.dyno.mjs',
+            scenarioId: 'shared',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 1, end: 1}],
+          },
+          {
+            file: 'b.dyno.mjs',
+            scenarioId: 'shared',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 2, end: 2}],
+          },
+        ],
+      }),
+    );
+
+    const {compiled} = await compileDynos([aPath, bPath], {cwd: root});
+    const loaded = loadAndValidateCoverage(manifestPath, compiled, {
+      rootDir: root,
+    });
+    const html = renderCoverageHtml({
+      manifestPath,
+      bundle: loaded.bundle,
+      compiled,
+    });
+    expect(html).toContain('"id":"file-0:');
+    expect(html).toContain('"id":"file-1:');
+  });
 });
