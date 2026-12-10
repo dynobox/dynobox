@@ -833,4 +833,5 @@ export type DynoDetailResponse = {
   run: DynoRunDetail | null;
 };
 
+export * from './coverage.js';
 export * from './telemetry.js';

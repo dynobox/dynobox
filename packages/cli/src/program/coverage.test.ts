@@ -1,0 +1,205 @@
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+import {afterEach, describe, expect, it} from 'vitest';
+
+import {compileDynos} from './compileDynos.js';
+import {
+  CoverageValidationError,
+  findCoverageManifest,
+  loadAndValidateCoverage,
+} from './coverage.js';
+
+const tempDirs: string[] = [];
+
+function makeTempSkillDir(): {
+  root: string;
+  dynoDir: string;
+  dynoPath: string;
+  skillPath: string;
+} {
+  const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-'));
+  tempDirs.push(root);
+  mkdirSync(join(root, '.git'));
+  const skillDir = join(root, 'skills', 'demo');
+  const dynoDir = join(skillDir, 'dyno');
+  mkdirSync(dynoDir, {recursive: true});
+
+  const skillPath = join(skillDir, 'SKILL.md');
+  writeFileSync(
+    skillPath,
+    [
+      '---',
+      'name: demo',
+      'description: Demo skill.',
+      '---',
+      '1. Run npm test.',
+      '2. Never run git push.',
+    ].join('\n'),
+  );
+
+  const dynoPath = join(dynoDir, 'demo.dyno.mjs');
+  writeFileSync(
+    dynoPath,
+    `export default {
+  name: '[demo] basic',
+  target: 'demo',
+  scenarios: [
+    {
+      id: 'happy',
+      name: 'runs tests without pushing',
+      prompt: 'Test it.',
+      assertions: [
+        { type: 'artifact.exists', path: 'README.md' },
+        { id: 'no-push', type: 'artifact.notExists', path: 'PUSHED' },
+      ],
+    },
+  ],
+};`,
+  );
+
+  return {root, dynoDir, dynoPath, skillPath};
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, {recursive: true, force: true});
+  }
+});
+
+describe('coverage loader and validator', () => {
+  it('discovers, validates, and hydrates a valid coverage.json manifest', async () => {
+    const {root, dynoDir, dynoPath} = makeTempSkillDir();
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        title: 'Demo Coverage',
+        skillName: 'demo',
+        docs: [{id: 'skill', label: 'SKILL.md', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            note: 'Checks npm test.',
+            refs: [{doc: 'skill', start: 5, end: 5, quote: 'npm test'}],
+          },
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionId: 'no-push',
+            note: 'Forbids git push.',
+            refs: [{doc: 'skill', start: 6, end: 6}],
+          },
+        ],
+      }),
+    );
+
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    expect(findCoverageManifest(dynoDir, [dynoPath])).toBe(manifestPath);
+
+    const loaded = loadAndValidateCoverage(manifestPath, compiled, {
+      rootDir: root,
+    });
+    expect(loaded.warnings).toEqual([]);
+    expect(loaded.bundle.docs).toHaveLength(1);
+    expect(loaded.bundle.docs[0]!.lineCount).toBe(6);
+    expect(loaded.bundle.docs[0]!.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(loaded.bundle.mappings).toHaveLength(2);
+    expect(loaded.bundle.mappings[1]!.assertionIndex).toBe(1);
+  });
+
+  it('rejects paths escaping the repository root', async () => {
+    const {root, dynoDir, dynoPath} = makeTempSkillDir();
+    const outsidePath = join(tmpdir(), 'outside-doc.md');
+    writeFileSync(outsidePath, 'secret');
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'bad', path: '../../../../outside-doc.md'}],
+        mappings: [],
+      }),
+    );
+
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    expect(() =>
+      loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+    ).toThrow(CoverageValidationError);
+  });
+
+  it('rejects out-of-bounds line ranges and unknown assertion targets', async () => {
+    const {root, dynoDir, dynoPath} = makeTempSkillDir();
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 1, end: 99}],
+          },
+        ],
+      }),
+    );
+
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    expect(() =>
+      loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+    ).toThrow(/exceeds line count/);
+
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionId: 'does-not-exist',
+            refs: [{doc: 'skill', start: 1, end: 1}],
+          },
+        ],
+      }),
+    );
+    expect(() =>
+      loadAndValidateCoverage(manifestPath, compiled, {rootDir: root}),
+    ).toThrow(/unknown assertionId/);
+  });
+
+  it('emits a drift warning when a ref quote does not match the lines', async () => {
+    const {root, dynoDir, dynoPath} = makeTempSkillDir();
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 5, end: 5, quote: 'old phrase'}],
+          },
+        ],
+      }),
+    );
+
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    const loaded = loadAndValidateCoverage(manifestPath, compiled, {
+      rootDir: root,
+    });
+    expect(loaded.warnings).toHaveLength(1);
+    expect(loaded.warnings[0]).toContain('Coverage drift');
+  });
+});

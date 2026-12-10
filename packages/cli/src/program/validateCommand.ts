@@ -17,6 +17,11 @@ import {
 import {displayPath} from '../util/displayPath.js';
 import {reportConfigError} from '../util/reportConfigError.js';
 import {compileDynos, type CompileDynosResult} from './compileDynos.js';
+import {
+  CoverageValidationError,
+  findCoverageManifest,
+  loadAndValidateCoverage,
+} from './coverage.js';
 import {discoverDynos, DynoPathNotFoundError} from './discoverDynos.js';
 import type {ExecuteCliOptions, OutputWriter} from './execute.js';
 import {configErrorExitCode} from './exitCodes.js';
@@ -65,10 +70,32 @@ export async function validateCommandAction(
       writeStderr,
     });
   const result = await compileDynos(filePaths);
+  const coverageWarnings: string[] = [];
+  if (result.errors.length === 0 && result.compiled.length > 0) {
+    const manifestPath = findCoverageManifest(resolvedInputPath, filePaths);
+    if (manifestPath !== undefined) {
+      try {
+        const loaded = loadAndValidateCoverage(manifestPath, result.compiled);
+        coverageWarnings.push(...loaded.warnings);
+      } catch (error) {
+        if (error instanceof CoverageValidationError) {
+          result.errors.push({
+            filePath: error.filePath,
+            message: error.message,
+          });
+        } else {
+          throw error;
+        }
+      }
+    }
+  }
 
   if (reporter === 'json') {
     writeStdout(renderJsonValidateOutput(result, filePaths));
   } else {
+    for (const warning of coverageWarnings) {
+      writeStderr(`warning: ${warning}\n`);
+    }
     for (const error of result.errors) {
       writeStderr(
         renderConfigErrorMessage('validate', error.filePath, error.message),
