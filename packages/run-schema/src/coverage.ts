@@ -22,13 +22,17 @@ export const COVERAGE_LIMITS = {
   assertionIdLength: 512,
 } as const;
 
-export function countCoverageDocLines(content: string): number {
-  if (content.length === 0) return 0;
+export function splitCoverageDocLines(content: string): string[] {
+  if (content.length === 0) return [];
   const normalized = content.replace(/\r\n?/g, '\n');
   const trimmed = normalized.endsWith('\n')
     ? normalized.slice(0, -1)
     : normalized;
-  return trimmed.split('\n').length;
+  return trimmed.split('\n');
+}
+
+export function countCoverageDocLines(content: string): number {
+  return splitCoverageDocLines(content).length;
 }
 
 const slugPattern = /^[A-Za-z0-9._-]+$/;

@@ -4,6 +4,15 @@ import type {CompileDynosResult} from '../program/compileDynos.js';
 
 const VALIDATE_SCHEMA = 'dynobox.validate.v1';
 
+export function collectValidatedPaths(
+  filePaths: readonly string[],
+  errors: readonly {filePath: string}[],
+): string[] {
+  return Array.from(
+    new Set([...filePaths, ...errors.map((error) => error.filePath)]),
+  );
+}
+
 export function renderJsonValidateOutput(
   result: CompileDynosResult,
   filePaths: readonly string[],
@@ -15,12 +24,7 @@ export function renderJsonValidateOutput(
   const errorsByPath = new Map(
     result.errors.map((error) => [error.filePath, error]),
   );
-
-  const seenPaths = new Set(filePaths);
-  const extraErrorPaths = result.errors
-    .map((error) => error.filePath)
-    .filter((filePath) => !seenPaths.has(filePath));
-  const allPaths = [...filePaths, ...extraErrorPaths];
+  const allPaths = collectValidatedPaths(filePaths, result.errors);
 
   const fileRecords = allPaths.map((filePath) => {
     const compiled = compiledByPath.get(filePath);

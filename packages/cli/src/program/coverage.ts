@@ -11,10 +11,13 @@ import {
   COVERAGE_LIMITS,
   type CoverageBundle,
   type CoverageDocSnapshot,
+  type CoverageMappingManifest,
   type CoverageMappingUpload,
   parseCoverageBundle,
   parseCoverageManifest,
+  splitCoverageDocLines,
 } from '@dynobox/run-schema';
+import type {IrScenario} from '@dynobox/sdk/ir';
 
 import type {DynoCompileSuccess} from './compileDynos.js';
 
@@ -149,47 +152,16 @@ export function loadAndValidateCoverage(
   let totalBytes = 0;
 
   for (const doc of manifest.docs) {
-    if (isAbsolute(doc.path)) {
-      throw new CoverageValidationError(
-        resolvedManifest,
-        `Doc "${doc.id}" path must be relative to coverage.json: "${doc.path}".`,
-      );
-    }
+    const {realPath: realDocPath, size} = resolveContainedFile({
+      manifestPath: resolvedManifest,
+      manifestDir,
+      realRoot,
+      relPath: doc.path,
+      subject: `Doc "${doc.id}"`,
+      notFoundMessage: `Doc "${doc.id}" not found at "${doc.path}".`,
+    });
 
-    const candidatePath = resolve(manifestDir, doc.path);
-    let realDocPath: string;
-    let docStat;
-    try {
-      docStat = statSync(candidatePath);
-      if (!docStat.isFile()) {
-        throw new CoverageValidationError(
-          resolvedManifest,
-          `Doc "${doc.id}" not found at "${doc.path}".`,
-        );
-      }
-      realDocPath = realpathSync(candidatePath);
-    } catch (error) {
-      if (error instanceof CoverageValidationError) throw error;
-      throw new CoverageValidationError(
-        resolvedManifest,
-        `Doc "${doc.id}" not found at "${doc.path}".`,
-      );
-    }
-
-    if (escapesRoot(realRoot, realDocPath)) {
-      throw new CoverageValidationError(
-        resolvedManifest,
-        `Doc "${doc.id}" escapes the repository root: "${doc.path}".`,
-      );
-    }
-
-    if (docStat.size === 0) {
-      throw new CoverageValidationError(
-        resolvedManifest,
-        `Doc "${doc.id}" is empty; coverage documents must contain at least one line.`,
-      );
-    }
-    if (docStat.size > COVERAGE_LIMITS.maxDocBytes) {
+    if (size > COVERAGE_LIMITS.maxDocBytes) {
       throw new CoverageValidationError(
         resolvedManifest,
         `Doc "${doc.id}" exceeds ${COVERAGE_LIMITS.maxDocBytes} bytes.`,
@@ -234,14 +206,16 @@ export function loadAndValidateCoverage(
 
     let content: string;
     try {
-      content = new TextDecoder('utf-8', {fatal: true}).decode(rawBytes);
+      content = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(
+        rawBytes,
+      );
     } catch {
       throw new CoverageValidationError(
         resolvedManifest,
         `Doc "${doc.id}" is not valid UTF-8 text.`,
       );
     }
-    const lines = splitDocumentLines(content);
+    const lines = splitCoverageDocLines(content);
     const sha256 = createHash('sha256').update(rawBytes).digest('hex');
 
     docLinesById.set(doc.id, lines);
@@ -261,41 +235,18 @@ export function loadAndValidateCoverage(
 
   const warnings: string[] = [];
   const mappings: CoverageMappingUpload[] = [];
+  let firstMatchedTarget: string | undefined;
 
   for (let i = 0; i < manifest.mappings.length; i++) {
     const mapping = manifest.mappings[i]!;
-    if (isAbsolute(mapping.file)) {
-      throw new CoverageValidationError(
-        resolvedManifest,
-        `Mapping #${i} file path must be relative to coverage.json: "${mapping.file}".`,
-      );
-    }
-
-    const targetFilePath = resolve(manifestDir, mapping.file);
-    let realTargetPath: string;
-    try {
-      const targetStat = statSync(targetFilePath);
-      if (!targetStat.isFile()) {
-        throw new CoverageValidationError(
-          resolvedManifest,
-          `Mapping #${i} references unknown dyno file "${mapping.file}".`,
-        );
-      }
-      realTargetPath = realpathSync(targetFilePath);
-    } catch (error) {
-      if (error instanceof CoverageValidationError) throw error;
-      throw new CoverageValidationError(
-        resolvedManifest,
-        `Mapping #${i} references unknown dyno file "${mapping.file}".`,
-      );
-    }
-
-    if (escapesRoot(realRoot, realTargetPath)) {
-      throw new CoverageValidationError(
-        resolvedManifest,
-        `Mapping #${i} dyno file escapes the repository root: "${mapping.file}".`,
-      );
-    }
+    const {realPath: realTargetPath} = resolveContainedFile({
+      manifestPath: resolvedManifest,
+      manifestDir,
+      realRoot,
+      relPath: mapping.file,
+      subject: `Mapping #${i} dyno file`,
+      notFoundMessage: `Mapping #${i} references unknown dyno file "${mapping.file}".`,
+    });
 
     const dyno = compiledByPath.get(realTargetPath);
     if (dyno === undefined) {
@@ -309,6 +260,7 @@ export function loadAndValidateCoverage(
         `Mapping #${i} references non-dyno file "${mapping.file}".`,
       );
     }
+    firstMatchedTarget ??= dyno.ir.target;
 
     const matchingScenarios = dyno.ir.scenarios.filter((s) =>
       matchesScenarioId(s.id, mapping.scenarioId),
@@ -326,59 +278,12 @@ export function loadAndValidateCoverage(
       );
     }
     const scenario = matchingScenarios[0]!;
-
-    let assertionIndex: number;
-    let compiledAssertionId: string;
-
-    if (mapping.assertionId !== undefined) {
-      const matchingIndices: number[] = [];
-      for (let aIdx = 0; aIdx < scenario.assertions.length; aIdx++) {
-        if (
-          matchesAssertionId(
-            scenario.assertions[aIdx]!.id,
-            scenario.id,
-            mapping.assertionId,
-          )
-        ) {
-          matchingIndices.push(aIdx);
-        }
-      }
-      if (matchingIndices.length === 0) {
-        throw new CoverageValidationError(
-          resolvedManifest,
-          `Mapping #${i} references unknown assertionId "${mapping.assertionId}" in scenario "${mapping.scenarioId}".`,
-        );
-      }
-      if (matchingIndices.length > 1) {
-        throw new CoverageValidationError(
-          resolvedManifest,
-          `Mapping #${i} assertionId "${mapping.assertionId}" is ambiguous in scenario "${mapping.scenarioId}".`,
-        );
-      }
-      const idx = matchingIndices[0]!;
-      if (
-        mapping.assertionIndex !== undefined &&
-        mapping.assertionIndex !== idx
-      ) {
-        throw new CoverageValidationError(
-          resolvedManifest,
-          `Mapping #${i} assertionId "${mapping.assertionId}" (index ${idx}) disagrees with assertionIndex ${mapping.assertionIndex} in scenario "${mapping.scenarioId}".`,
-        );
-      }
-      assertionIndex = idx;
-      compiledAssertionId = scenario.assertions[idx]!.id;
-    } else {
-      const idx = mapping.assertionIndex!;
-      const assertion = scenario.assertions[idx];
-      if (assertion === undefined) {
-        throw new CoverageValidationError(
-          resolvedManifest,
-          `Mapping #${i} assertionIndex ${idx} out of bounds for scenario "${mapping.scenarioId}" (${scenario.assertions.length} assertion(s)).`,
-        );
-      }
-      assertionIndex = idx;
-      compiledAssertionId = assertion.id;
-    }
+    const {assertionIndex, compiledAssertionId} = resolveAssertionTarget(
+      resolvedManifest,
+      i,
+      mapping,
+      scenario,
+    );
 
     for (const ref of mapping.refs) {
       const lines = docLinesById.get(ref.doc);
@@ -415,7 +320,11 @@ export function loadAndValidateCoverage(
     });
   }
 
-  const skillName = manifest.skillName ?? compiled[0]?.ir.target ?? 'skill';
+  const skillName =
+    manifest.skillName ??
+    firstMatchedTarget ??
+    compiled[0]?.ir.target ??
+    'skill';
   const title = manifest.title ?? `${skillName} coverage`;
 
   let bundle: CoverageBundle;
@@ -438,6 +347,109 @@ export function loadAndValidateCoverage(
   return {manifestPath: resolvedManifest, bundle, warnings};
 }
 
+function resolveContainedFile(input: {
+  manifestPath: string;
+  manifestDir: string;
+  realRoot: string;
+  relPath: string;
+  subject: string;
+  notFoundMessage: string;
+}): {realPath: string; size: number} {
+  if (isAbsolute(input.relPath)) {
+    throw new CoverageValidationError(
+      input.manifestPath,
+      `${input.subject} path must be relative to coverage.json: "${input.relPath}".`,
+    );
+  }
+
+  const candidatePath = resolve(input.manifestDir, input.relPath);
+  let realPath: string;
+  let size: number;
+  try {
+    const stat = statSync(candidatePath);
+    if (!stat.isFile()) {
+      throw new CoverageValidationError(
+        input.manifestPath,
+        input.notFoundMessage,
+      );
+    }
+    size = stat.size;
+    realPath = realpathSync(candidatePath);
+  } catch (error) {
+    if (error instanceof CoverageValidationError) throw error;
+    throw new CoverageValidationError(
+      input.manifestPath,
+      input.notFoundMessage,
+    );
+  }
+
+  if (escapesRoot(input.realRoot, realPath)) {
+    throw new CoverageValidationError(
+      input.manifestPath,
+      `${input.subject} escapes the repository root: "${input.relPath}".`,
+    );
+  }
+  return {realPath, size};
+}
+
+function resolveAssertionTarget(
+  manifestPath: string,
+  mappingIndex: number,
+  mapping: CoverageMappingManifest,
+  scenario: IrScenario,
+): {assertionIndex: number; compiledAssertionId: string} {
+  if (mapping.assertionId !== undefined) {
+    const matchingIndices: number[] = [];
+    for (let aIdx = 0; aIdx < scenario.assertions.length; aIdx++) {
+      if (
+        matchesAssertionId(
+          scenario.assertions[aIdx]!.id,
+          scenario.id,
+          mapping.assertionId,
+        )
+      ) {
+        matchingIndices.push(aIdx);
+      }
+    }
+    if (matchingIndices.length === 0) {
+      throw new CoverageValidationError(
+        manifestPath,
+        `Mapping #${mappingIndex} references unknown assertionId "${mapping.assertionId}" in scenario "${mapping.scenarioId}".`,
+      );
+    }
+    if (matchingIndices.length > 1) {
+      throw new CoverageValidationError(
+        manifestPath,
+        `Mapping #${mappingIndex} assertionId "${mapping.assertionId}" is ambiguous in scenario "${mapping.scenarioId}".`,
+      );
+    }
+    const idx = matchingIndices[0]!;
+    if (
+      mapping.assertionIndex !== undefined &&
+      mapping.assertionIndex !== idx
+    ) {
+      throw new CoverageValidationError(
+        manifestPath,
+        `Mapping #${mappingIndex} assertionId "${mapping.assertionId}" (index ${idx}) disagrees with assertionIndex ${mapping.assertionIndex} in scenario "${mapping.scenarioId}".`,
+      );
+    }
+    return {
+      assertionIndex: idx,
+      compiledAssertionId: scenario.assertions[idx]!.id,
+    };
+  }
+
+  const idx = mapping.assertionIndex!;
+  const assertion = scenario.assertions[idx];
+  if (assertion === undefined) {
+    throw new CoverageValidationError(
+      manifestPath,
+      `Mapping #${mappingIndex} assertionIndex ${idx} out of bounds for scenario "${mapping.scenarioId}" (${scenario.assertions.length} assertion(s)).`,
+    );
+  }
+  return {assertionIndex: idx, compiledAssertionId: assertion.id};
+}
+
 const DYNO_FILE_EXT_RE = /\.dyno\.(?:[cm]?[jt]s|ya?ml)$/i;
 
 function isDynoFilePath(filePath: string): boolean {
@@ -455,14 +467,6 @@ function safeRealpath(filePath: string): string {
   } catch {
     return resolve(filePath);
   }
-}
-
-function splitDocumentLines(content: string): string[] {
-  const normalized = content.replace(/\r\n?/g, '\n');
-  const trimmed = normalized.endsWith('\n')
-    ? normalized.slice(0, -1)
-    : normalized;
-  return trimmed.split('\n');
 }
 
 function stripSourcePrefix(id: string): string {

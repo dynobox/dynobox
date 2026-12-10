@@ -5,6 +5,7 @@ import {resolve} from 'node:path';
 import {CommanderError} from 'commander';
 
 import {
+  collectValidatedPaths,
   renderConfigErrorMessage,
   renderJsonValidateOutput,
 } from '../render/index.js';
@@ -206,11 +207,7 @@ function renderTextValidateOutput(
       : `Validated ${valid} dyno file(s); ${invalid} failed.\n`;
   if (filePaths.length === 0) return summary;
 
-  const seenPaths = new Set(filePaths);
-  const extraErrorPaths = result.errors
-    .map((error) => error.filePath)
-    .filter((filePath) => !seenPaths.has(filePath));
-  const allPaths = [...filePaths, ...extraErrorPaths];
+  const allPaths = collectValidatedPaths(filePaths, result.errors);
 
   const compiledByPath = new Map(
     result.compiled.map((entry) => [entry.filePath, entry]),
