@@ -25,7 +25,7 @@ describe('renderCoverageHtml', () => {
     mkdirSync(dynoDir);
     writeFileSync(
       join(root, 'SKILL.md'),
-      '# Demo\nAlways run </script> safely.\n',
+      '# Demo\r\n<!-- comment --><script>Always run </script> safely.\r\n',
     );
     const dynoPath = join(dynoDir, 'demo.dyno.mjs');
     writeFileSync(
@@ -37,7 +37,10 @@ describe('renderCoverageHtml', () => {
     id: 'check',
     name: 'checks artifact',
     prompt: 'Check it.',
-    assertions: [{ type: 'artifact.exists', path: 'OUT.md' }],
+    assertions: [
+      { type: 'artifact.exists', path: 'OUT.md' },
+      { type: 'command.called', executable: 'rex' },
+    ],
   }],
 };`,
     );
@@ -57,6 +60,20 @@ describe('renderCoverageHtml', () => {
             note: 'Verifies OUT.md.',
             refs: [{doc: 'skill', start: 2, end: 2}],
           },
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'check',
+            assertionIndex: 1,
+            note: 'Runs rex.',
+            refs: [{doc: 'skill', start: 1, end: 1}],
+          },
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'check',
+            assertionIndex: 1,
+            note: 'Also covers line 2.',
+            refs: [{doc: 'skill', start: 2, end: 2}],
+          },
         ],
       }),
     );
@@ -74,7 +91,10 @@ describe('renderCoverageHtml', () => {
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('Demo Coverage');
     expect(html).toContain('artifact.exists');
-    expect(html).toContain('<\\/script>');
+    expect(html).toContain('command.called(\\"rex\\")');
+    expect(html).toContain('Runs rex. · Also covers line 2.');
+    expect(html).toContain('\\u003c/script\\u003e');
+    expect(html).not.toContain('<!-- comment --><script>');
     expect(html).not.toContain('Always run </script>');
 
     // Verify embedded JS parses with zero syntax errors.

@@ -41,11 +41,22 @@ export async function coverageRenderAction(
   const inputLabel = targetPath ?? '.';
   const resolvedInput = resolve(inputLabel);
 
-  const discovered = await discoverDynos(targetPath, {
-    ...(commandFlags.config === undefined
-      ? {}
-      : {configPath: commandFlags.config}),
-  });
+  let discovered;
+  try {
+    discovered = await discoverDynos(targetPath, {
+      ...(commandFlags.config === undefined
+        ? {}
+        : {configPath: commandFlags.config}),
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    writeStderr(renderConfigErrorMessage('coverage', inputLabel, msg));
+    throw new CommanderError(
+      configErrorExitCode,
+      'dynobox.config',
+      'discovery failed',
+    );
+  }
   const compiledResult = await compileDynos(discovered.files);
   if (compiledResult.errors.length > 0) {
     for (const error of compiledResult.errors) {
@@ -104,7 +115,9 @@ export async function coverageRenderAction(
   writeStdout(`Wrote coverage report to ${outPath}\n`);
 
   if (commandFlags.open === true) {
-    const opener = input.openFile ?? openInBrowser;
+    const opener =
+      input.openFile ??
+      ((filePath: string) => openInBrowser(filePath, writeStderr));
     opener(outPath);
   }
 }
@@ -121,15 +134,22 @@ function resolveOutputPath(
   return resolve('coverage.html');
 }
 
-function openInBrowser(filePath: string): void {
+function openInBrowser(filePath: string, writeStderr: OutputWriter): void {
   const cmd =
     process.platform === 'darwin'
       ? 'open'
       : process.platform === 'win32'
-        ? 'cmd'
+        ? 'rundll32'
         : 'xdg-open';
   const args =
-    process.platform === 'win32' ? ['/c', 'start', '', filePath] : [filePath];
+    process.platform === 'win32'
+      ? ['url.dll,FileProtocolHandler', filePath]
+      : [filePath];
   const child = spawn(cmd, args, {detached: true, stdio: 'ignore'});
+  child.on('error', (error) => {
+    writeStderr(
+      `warning: Failed to open coverage report in browser: ${error.message}\n`,
+    );
+  });
   child.unref();
 }

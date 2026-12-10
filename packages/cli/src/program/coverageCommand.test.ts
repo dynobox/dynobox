@@ -103,4 +103,17 @@ describe('coverageRenderAction', () => {
     ).rejects.toThrow(/No coverage\.json found/);
     expect(stderr.join('')).toContain('No coverage.json found');
   });
+
+  it('fails with config error when target path does not exist', async () => {
+    const stderr: string[] = [];
+    await expect(
+      coverageRenderAction({
+        targetPath: '/tmp/dynobox-nonexistent-coverage-path-12345',
+        commandFlags: {},
+        writeStdout: () => {},
+        writeStderr: (s) => stderr.push(s),
+      }),
+    ).rejects.toThrow(/discovery failed/);
+    expect(stderr.join('')).toContain('error:');
+  });
 });

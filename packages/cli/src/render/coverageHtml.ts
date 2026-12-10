@@ -46,9 +46,29 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
   const {manifestPath, bundle, compiled} = input;
   const manifestDir = dirname(resolve(manifestPath));
 
-  const mappingByAssertionId = new Map(
-    bundle.mappings.map((m) => [m.compiledAssertionId, m]),
-  );
+  const mappingByAssertionId = new Map<
+    string,
+    {refs: CoverageRef[]; note?: string}
+  >();
+  for (const m of bundle.mappings) {
+    const existing = mappingByAssertionId.get(m.compiledAssertionId);
+    if (existing === undefined) {
+      mappingByAssertionId.set(m.compiledAssertionId, {
+        refs: [...m.refs],
+        ...(m.note === undefined ? {} : {note: m.note}),
+      });
+    } else {
+      existing.refs.push(...m.refs);
+      if (
+        m.note !== undefined &&
+        m.note !== existing.note &&
+        (existing.note === undefined || !existing.note.includes(m.note))
+      ) {
+        existing.note =
+          existing.note === undefined ? m.note : `${existing.note} · ${m.note}`;
+      }
+    }
+  }
 
   const tree: CoverageTreeFile[] = [];
 
@@ -101,7 +121,12 @@ export function renderCoverageHtml(input: RenderCoverageHtmlInput): string {
     tree,
   };
 
-  const safeJson = JSON.stringify(payload).replace(/<\//g, '<\\/');
+  const safeJson = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -285,13 +310,17 @@ function renderInline(t) {
   s = esc(s).replace(/\\*\\*([^*]+)\\*\\*/g, "<strong>$1</strong>");
   return s.replace(/\\u0000C(\\d+)\\u0000/g, (_, i) => toks[Number(i)]);
 }
+function splitLines(text) {
+  const norm = String(text).replace(/\\r\\n?/g, "\\n");
+  return (norm.endsWith("\\n") ? norm.slice(0, -1) : norm).split("\\n");
+}
 function aidsFor(d, ln) { const s = lineToAssertions.get(d+":"+ln); return s ? Array.from(s) : []; }
 function wrapLine(d, ln, html) {
   const aids = aidsFor(d, ln);
-  return aids.length ? '<span class="cov-span" data-doc="'+esc(d)+'" data-line="'+ln+'" data-aids="'+aids.join(",")+'">'+html+"</span>" : '<span data-doc="'+esc(d)+'" data-line="'+ln+'">'+html+"</span>";
+  return aids.length ? '<span class="cov-span" data-doc="'+esc(d)+'" data-line="'+ln+'" data-aids="'+esc(aids.join(","))+'">'+html+"</span>" : '<span data-doc="'+esc(d)+'" data-line="'+ln+'">'+html+"</span>";
 }
 function renderMd(d, text) {
-  const lines = text.split("\\n");
+  const lines = splitLines(text);
   const out = ['<div class="md-render">'];
   let i = 0;
   while (i < lines.length) {
@@ -302,7 +331,7 @@ function renderMd(d, text) {
       let j = i + 1;
       while (j < lines.length && !lines[j].trim().startsWith("\`\`\`")) {
         const aids = aidsFor(d, j + 1);
-        out.push('<span class="'+(aids.length?"code-line covered":"code-line")+'" data-doc="'+esc(d)+'" data-line="'+(j+1)+'"'+(aids.length?' data-aids="'+aids.join(",")+'"':"")+">"+(esc(lines[j])||" ")+"</span>");
+        out.push('<span class="'+(aids.length?"code-line covered":"code-line")+'" data-doc="'+esc(d)+'" data-line="'+(j+1)+'"'+(aids.length?' data-aids="'+esc(aids.join(","))+'"':"")+">"+(esc(lines[j])||" ")+"</span>");
         j++;
       }
       out.push("</div>");
@@ -325,21 +354,22 @@ function renderMd(d, text) {
       p.push(wrapLine(d, i+1, renderInline(lines[i])));
       i++;
     }
+    if (p.length === 0) { i++; continue; }
     out.push("<p>"+p.join(" ")+"</p>");
   }
   out.push("</div>");
   return out.join("");
 }
 function renderRaw(d, text) {
-  return '<div class="raw-doc">' + text.split("\\n").map((l, idx) => {
+  return '<div class="raw-doc">' + splitLines(text).map((l, idx) => {
     const ln = idx + 1, aids = aidsFor(d, ln);
-    return '<div class="'+(aids.length?"raw-line covered":"raw-line")+'" data-doc="'+esc(d)+'" data-line="'+ln+'"'+(aids.length?' data-aids="'+aids.join(",")+'"':"")+'><span class="ln">'+ln+'</span><span class="txt">'+(esc(l)||" ")+'</span>'+(aids.length?'<span class="badge">'+aids.length+"</span>":"")+"</div>";
+    return '<div class="'+(aids.length?"raw-line covered":"raw-line")+'" data-doc="'+esc(d)+'" data-line="'+ln+'"'+(aids.length?' data-aids="'+esc(aids.join(","))+'"':"")+'><span class="ln">'+ln+'</span><span class="txt">'+(esc(l)||" ")+'</span>'+(aids.length?'<span class="badge">'+aids.length+"</span>":"")+"</div>";
   }).join("") + "</div>";
 }
 function renderDocs() {
   const left = document.getElementById("leftScroll");
   left.innerHTML = DATA.docs.map(d => {
-    const n = d.content.split("\\n").length;
+    const n = splitLines(d.content).length;
     const cov = Array.from(lineToAssertions.keys()).filter(k => k.startsWith(d.id+":")).length;
     return '<div class="doc-section"><div class="doc-banner"><span><strong>'+esc(d.label)+"</strong>"+(d.subtitle?" · "+esc(d.subtitle):"")+"</span><span>"+cov+" / "+n+" lines covered</span></div>"+(state.mode==="rendered"?renderMd(d.id,d.content):renderRaw(d.id,d.content))+"</div>";
   }).join("");
@@ -377,7 +407,7 @@ function renderTree() {
       const as = s.assertions.filter(a => (!state.filterAssertionIds || state.filterAssertionIds.has(a.id)) && (!q || [f.file,s.name,a.code,a.note||""].some(x => x.toLowerCase().includes(q))));
       if (!as.length) return "";
       const open = state.openScenarios.has(s.id) || Boolean(state.filterAssertionIds) || Boolean(q);
-      return '<div class="tree-scen '+(open?"open":"")+'" data-sid="'+esc(s.id)+'"><div class="tree-scen-head" data-sid="'+esc(s.id)+'"><span class="chev">▶</span><span class="scen-name">'+esc(s.name)+'</span></div><div class="tree-scen-body"><div class="scen-prompt">'+esc(s.prompt)+'</div>'+as.map(a => '<div class="tree-assert '+(state.selectedNode?.id===a.id?"selected":"")+'" data-aid="'+esc(a.id)+'"><div class="assert-top"><span class="kind-pill">'+esc(a.kind)+'</span><span class="line-refs">'+a.refs.map(r=>r.doc+":"+r.start+(r.end>r.start?"–"+r.end:"")).join(", ")+'</span></div><div class="assert-code">'+esc(a.code)+'</div>'+(a.note?'<div class="assert-note">'+esc(a.note)+'</div>':"")+"</div>").join("")+"</div></div>";
+      return '<div class="tree-scen '+(open?"open":"")+'" data-sid="'+esc(s.id)+'"><div class="tree-scen-head" data-sid="'+esc(s.id)+'"><span class="chev">▶</span><span class="scen-name">'+esc(s.name)+'</span></div><div class="tree-scen-body"><div class="scen-prompt">'+esc(s.prompt)+'</div>'+as.map(a => '<div class="tree-assert '+(state.selectedNode?.id===a.id?"selected":"")+'" data-aid="'+esc(a.id)+'"><div class="assert-top"><span class="kind-pill">'+esc(a.kind)+'</span><span class="line-refs">'+a.refs.map(r=>esc(r.doc)+":"+r.start+(r.end>r.start?"–"+r.end:"")).join(", ")+'</span></div><div class="assert-code">'+esc(a.code)+'</div>'+(a.note?'<div class="assert-note">'+esc(a.note)+'</div>':"")+"</div>").join("")+"</div></div>";
     }).filter(Boolean).join("");
     if (!scens) return "";
     const open = state.openFiles.has(f.id) || Boolean(state.filterAssertionIds) || Boolean(q);
@@ -391,6 +421,7 @@ document.getElementById("leftScroll").addEventListener("click", e => {
   const aids = t.getAttribute("data-aids").split(",").filter(Boolean);
   if (aids.length === 1) {
     const a = assertionById.get(aids[0]);
+    if (!a) return;
     state.filterAssertionIds = null;
     state.openFiles.add(a.fileId);
     state.openScenarios.add(a.scenarioId);
@@ -418,8 +449,9 @@ document.getElementById("treeContainer").addEventListener("click", e => {
   const sh = e.target.closest(".tree-scen-head");
   if (sh) {
     const sid = sh.getAttribute("data-sid");
-    state.openScenarios.has(sid) ? state.openScenarios.delete(sid) : state.openScenarios.add(sid);
     const s = scenarioById.get(sid);
+    if (!s) return;
+    state.openScenarios.has(sid) ? state.openScenarios.delete(sid) : state.openScenarios.add(sid);
     state.selectedNode = { type: "scenario", id: sid };
     state.selectedAssertionIds = new Set(s.assertions.map(a => a.id));
     renderTree(); syncLeft(); scrollLeftTo(Array.from(state.selectedAssertionIds));
@@ -432,8 +464,10 @@ document.getElementById("treeContainer").addEventListener("click", e => {
     renderTree();
   }
 });
-document.getElementById("btnModeRendered").addEventListener("click", () => { state.mode = "rendered"; btnModeRendered.classList.add("active"); btnModeRaw.classList.remove("active"); renderDocs(); });
-document.getElementById("btnModeRaw").addEventListener("click", () => { state.mode = "raw"; btnModeRaw.classList.add("active"); btnModeRendered.classList.remove("active"); renderDocs(); });
+const btnModeRenderedEl = document.getElementById("btnModeRendered");
+const btnModeRawEl = document.getElementById("btnModeRaw");
+btnModeRenderedEl.addEventListener("click", () => { state.mode = "rendered"; btnModeRenderedEl.classList.add("active"); btnModeRawEl.classList.remove("active"); renderDocs(); });
+btnModeRawEl.addEventListener("click", () => { state.mode = "raw"; btnModeRawEl.classList.add("active"); btnModeRenderedEl.classList.remove("active"); renderDocs(); });
 document.getElementById("btnTheme").addEventListener("click", () => { document.documentElement.setAttribute("data-theme", document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark"); });
 document.getElementById("btnExpandAll").addEventListener("click", () => { for (const f of DATA.tree) { state.openFiles.add(f.id); for (const s of f.scenarios) state.openScenarios.add(s.id); } renderTree(); });
 document.getElementById("btnCollapseAll").addEventListener("click", () => { state.openFiles.clear(); state.openScenarios.clear(); renderTree(); });
@@ -473,7 +507,7 @@ function formatAssertionSummary(assertion: IrAssertion): string {
       return `skill.referenced("${assertion.skill}")`;
     case 'command.called':
     case 'command.notCalled':
-      return `${assertion.type}("${assertion.command}")`;
+      return `${assertion.type}("${assertion.executable}")`;
     case 'artifact.exists':
     case 'artifact.notExists':
     case 'artifact.unchanged':
