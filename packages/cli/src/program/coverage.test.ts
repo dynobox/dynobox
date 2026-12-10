@@ -202,4 +202,42 @@ describe('coverage loader and validator', () => {
     expect(loaded.warnings).toHaveLength(1);
     expect(loaded.warnings[0]).toContain('Coverage drift');
   });
+
+  it('filters mappings to the compiled subset when sibling dyno files exist on disk', async () => {
+    const {root, dynoDir, dynoPath} = makeTempSkillDir();
+    writeFileSync(
+      join(dynoDir, 'other.dyno.mjs'),
+      `export default { name: '[demo] other', target: 'demo', scenarios: [] };`,
+    );
+    const manifestPath = join(dynoDir, 'coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'demo.dyno.mjs',
+            scenarioId: 'happy',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 5, end: 5}],
+          },
+          {
+            file: 'other.dyno.mjs',
+            scenarioId: 'other-scen',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 6, end: 6}],
+          },
+        ],
+      }),
+    );
+
+    // Compile only demo.dyno.mjs (simulating a single-file run)
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    const loaded = loadAndValidateCoverage(manifestPath, compiled, {
+      rootDir: root,
+    });
+    expect(loaded.bundle.mappings).toHaveLength(1);
+    expect(loaded.bundle.mappings[0]!.file).toBe('demo.dyno.mjs');
+  });
 });

@@ -201,6 +201,11 @@ export function loadAndValidateCoverage(
     const targetFilePath = resolve(manifestDir, mapping.file);
     const dyno = compiledByPath.get(targetFilePath);
     if (dyno === undefined) {
+      // Allow single-file / subset runs when the sibling dyno exists on disk,
+      // while still failing on typos or deleted dyno files.
+      if (existsSync(targetFilePath) && statSync(targetFilePath).isFile()) {
+        continue;
+      }
       throw new CoverageValidationError(
         resolvedManifest,
         `Mapping #${i} references unknown dyno file "${mapping.file}".`,
