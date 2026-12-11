@@ -12,6 +12,10 @@ import {Argument, Command} from 'commander';
 
 import {readPackageVersion} from '../util/version.js';
 import {
+  coverageRenderAction,
+  type CoverageRenderFlags,
+} from './coverageCommand.js';
+import {
   discoverCommandAction,
   type DiscoverCommandFlags,
 } from './discoverCommand.js';
@@ -242,6 +246,37 @@ export function buildProgram(input: BuildProgramInput): Command {
         ...(options.env === undefined ? {} : {env: options.env}),
       });
     });
+
+  const coverage = program
+    .command('coverage')
+    .description('render local skill coverage reports');
+
+  coverage
+    .command('render')
+    .argument(
+      '[path]',
+      'dyno file or directory to render coverage for; defaults to the current directory',
+    )
+    .description(
+      'render a self-contained HTML skill coverage explorer from dyno.coverage.json',
+    )
+    .option('--coverage <file>', 'explicit path to dyno.coverage.json')
+    .option('--out <file>', 'write HTML output to this path')
+    .option('--open', 'open the rendered HTML in the default browser')
+    .option('--config <path>', 'path to dyno.config.json')
+    .action(
+      async (
+        targetPath: string | undefined,
+        commandFlags: CoverageRenderFlags,
+      ) => {
+        await coverageRenderAction({
+          targetPath,
+          commandFlags,
+          writeStdout,
+          writeStderr,
+        });
+      },
+    );
 
   return program;
 }
