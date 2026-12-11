@@ -51,7 +51,7 @@ describe('extractObservedCommands shell grouping', () => {
     ).toEqual([
       {
         executable: 'npx',
-        argv: ['dynobox', 'validate', 'tmp/failing.dyno.yaml', '2'],
+        argv: ['dynobox', 'validate', 'tmp/failing.dyno.yaml'],
       },
       {
         executable: 'echo',
@@ -372,6 +372,25 @@ describe('extractObservedCommands shell control flow', () => {
     ]);
   });
 
+  it('keeps file descriptor numbers on redirections out of argv', () => {
+    expect(
+      observedSummary(
+        extractObservedCommands([
+          shellEvent(
+            'ls -la .jj .git 2>/dev/null; jj diff 2>&1 | tail -5; echo 2 >out; echo a2>out; echo "2>x" \\2>y',
+          ),
+        ]),
+      ),
+    ).toEqual([
+      {executable: 'ls', argv: ['-la', '.jj', '.git']},
+      {executable: 'jj', argv: ['diff']},
+      {executable: 'tail', argv: ['-5']},
+      {executable: 'echo', argv: ['2']},
+      {executable: 'echo', argv: ['a2']},
+      {executable: 'echo', argv: ['2>x', '2']},
+    ]);
+  });
+
   it('does not strip commands or arguments that start with reserved-word prefixes', () => {
     expect(
       observedSummary(
@@ -407,7 +426,7 @@ describe('evaluateCommandCalledAssertion grouping and diagnostics', () => {
       passed: true,
       evidence: {
         executable: 'npx',
-        argv: ['dynobox', 'validate', 'tmp/failing.dyno.yaml', '2'],
+        argv: ['dynobox', 'validate', 'tmp/failing.dyno.yaml'],
       },
     });
   });

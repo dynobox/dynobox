@@ -812,10 +812,7 @@ function commandTokens(command: string): string[] {
 
 function parseCommandEntries(command: string): ParseEntry[] {
   try {
-    return parseShellCommand(
-      preserveUnquotedHashes(command),
-      preserveShellVariable,
-    );
+    return parseShellCommand(prepareShellWords(command), preserveShellVariable);
   } catch {
     return command.split(/\s+/).filter(Boolean);
   }
@@ -839,7 +836,15 @@ function withoutLeadingEnvAssignments(tokens: readonly string[]): string[] {
   return executableIndex === -1 ? [] : [...tokens.slice(executableIndex)];
 }
 
-function preserveUnquotedHashes(command: string): string {
+/** A file descriptor number right before a redirection, as in `2>`. */
+const FD_REDIRECTION_RE = /^\d+(?=[<>])/;
+
+/**
+ * Rewrite a segment so shell-quote reads its words as the shell does: keep
+ * mid-word `#`, drop comments, and drop file descriptor numbers on
+ * redirections.
+ */
+function prepareShellWords(command: string): string {
   let result = '';
   let quote: 'single' | 'double' | undefined;
 
@@ -885,6 +890,21 @@ function preserveUnquotedHashes(command: string): string {
       if (isShellCommentStart(command, index)) break;
       result += '\\#';
       continue;
+    }
+
+    // In `2>/dev/null` or `2>&1` the 2 names a file descriptor. shell-quote
+    // reads it as a word, so drop it to keep it out of argv. `2 >x` (with a
+    // space) is a real argument and stays.
+    if (
+      quote === undefined &&
+      /\d/.test(char) &&
+      isShellCommentStart(command, index)
+    ) {
+      const fd = FD_REDIRECTION_RE.exec(command.slice(index));
+      if (fd !== null) {
+        index += fd[0].length - 1;
+        continue;
+      }
     }
 
     result += char;
