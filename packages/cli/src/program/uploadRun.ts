@@ -801,7 +801,7 @@ function observedAssertionSummary(
                 `${index + 1}. ${[command.executable, ...command.argv].join(' ')}`,
               ),
             )
-            .join(' ');
+            .join('\n');
     }
   }
 

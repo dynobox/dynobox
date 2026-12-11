@@ -8,6 +8,14 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+### `dynobox` (CLI)
+
+- `--save-run` uploads now put each command a failed `command.called` saw on
+  its own line, so the dashboard no longer shows them as one paragraph.
+- Fix file descriptor numbers on redirections showing up as arguments. In
+  `ls .git 2>/dev/null` or `jj diff 2>&1`, the `2` is no longer part of argv,
+  so `command.called` and `command.notCalled` match these commands as written.
+
 ---
 
 ## dynobox@0.24.0 — 2026-12-10
