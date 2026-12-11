@@ -105,6 +105,14 @@ export function buildProgram(input: BuildProgramInput): Command {
       'upload gzipped raw harness transcripts alongside --save-run (owner-only, 7-day retention)',
     )
     .option(
+      '--upload-coverage',
+      'upload dyno.coverage.json and declared skill docs alongside --save-run',
+    )
+    .option(
+      '--save-all',
+      'shorthand for --save-run --upload-transcripts --upload-coverage (includes owner-only raw transcripts, 7-day retention)',
+    )
+    .option(
       '--permission-mode <mode>',
       `override harness permission mode (values: ${PERMISSION_MODES.join(', ')})`,
     )

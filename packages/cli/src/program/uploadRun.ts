@@ -7,6 +7,7 @@ import {
   describeShellCommandMatcher,
 } from '@dynobox/evaluators';
 import {
+  type CoverageBundle,
   RUN_ARTIFACT_LIMITS,
   RUN_UPLOAD_LIMITS,
   RUN_UPLOAD_SCHEMA_VERSION,
@@ -94,6 +95,7 @@ export type UploadRunInput = {
   inputPath: string;
   /** Upload gzipped raw harness transcripts after the run summary is saved. */
   uploadTranscripts?: boolean;
+  coverageBundle?: CoverageBundle;
   env?: AuthEnvironment;
   writeStderr: (value: string) => void;
 };
@@ -164,6 +166,16 @@ export async function uploadRun(input: UploadRunInput): Promise<void> {
       body,
       dynos: input.dynos,
       results: input.results,
+      token,
+      writeStderr: input.writeStderr,
+    });
+  }
+
+  if (input.coverageBundle !== undefined && token !== null) {
+    await uploadRunCoverage({
+      apiUrl: resolveApiUrl(input.env),
+      body,
+      coverageBundle: input.coverageBundle,
       token,
       writeStderr: input.writeStderr,
     });
@@ -1293,4 +1305,47 @@ async function readErrorMessage(response: Response): Promise<string | null> {
 
 function truncate(value: string, maxLength: number): string {
   return value.length <= maxLength ? value : value.slice(0, maxLength);
+}
+
+async function uploadRunCoverage(input: {
+  apiUrl: string;
+  body: unknown;
+  coverageBundle: CoverageBundle;
+  token: string;
+  writeStderr: (text: string) => void;
+}): Promise<void> {
+  const runId = readResponseId(input.body);
+  if (runId === null) {
+    input.writeStderr(
+      'warning: could not upload coverage; run response did not include an id.\n',
+    );
+    return;
+  }
+
+  const url = `${input.apiUrl}/runs/${encodeURIComponent(runId)}/coverage`;
+  try {
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${input.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(input.coverageBundle),
+      signal: AbortSignal.timeout(ARTIFACT_UPLOAD_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      const message = await readErrorMessage(response);
+      input.writeStderr(
+        `warning: could not upload coverage; API returned HTTP ${response.status}${message === null ? '' : ` (${message})`}.\n`,
+      );
+      return;
+    }
+
+    input.writeStderr('Uploaded skill coverage.\n');
+  } catch {
+    input.writeStderr(
+      'warning: could not upload coverage; upload request failed.\n',
+    );
+  }
 }
