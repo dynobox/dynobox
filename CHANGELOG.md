@@ -10,6 +10,23 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ---
 
+## dynobox@0.24.0 — 2026-12-10
+
+### `dynobox` (CLI)
+
+- Validate `dyno.coverage.json` v1 manifests automatically during `dynobox validate`
+  when a manifest sits next to compiled dyno files, reporting coverage errors
+  separately from dyno file counts (including `type: "coverage"` records in
+  `--reporter json`).
+- Add `dynobox coverage render [path]` (`--coverage`, `--out`, `--open`,
+  `--config`) to generate a self-contained interactive HTML coverage explorer
+  mapping skill docs to dyno assertions.
+- Add `--upload-coverage` and `--save-all` flags to `dynobox run` to upload
+  `dyno.coverage.json` mappings and UTF-8 document snapshots alongside saved
+  runs.
+
+---
+
 ## @dynobox/run-schema@0.11.0 — 2026-12-10
 
 ### `@dynobox/run-schema`
