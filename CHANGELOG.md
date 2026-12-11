@@ -8,6 +8,10 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ## [Unreleased]
 
+---
+
+## dynobox@0.24.1 — 2026-12-10
+
 ### `dynobox` (CLI)
 
 - `--save-run` uploads now put each command a failed `command.called` saw on
