@@ -189,8 +189,32 @@ compiler. It exits `0` when every config is valid and `1` when discovery,
 loading, parsing, schema validation, or semantic compilation fails.
 
 Default output prints a compact summary on stdout and config errors on stderr.
-`--reporter json` emits newline-delimited JSON on stdout with one file record per
-validated config and a final summary record.
+If a `dyno.coverage.json` manifest sits next to any validated dyno file,
+`dynobox validate` validates the manifest schema, referenced documents, and
+assertion mappings as well. `--reporter json` emits newline-delimited JSON on
+stdout with one file record per validated config, `type: "coverage"` records for
+manifest issues, and a final summary record.
+
+### `dynobox coverage render [path]`
+
+Render a self-contained HTML skill coverage explorer from `dyno.coverage.json`.
+
+```bash
+dynobox coverage render .agents/skills/my-skill/dyno
+dynobox coverage render .agents/skills/my-skill/dyno --open
+dynobox coverage render --coverage path/to/dyno.coverage.json --out report.html
+```
+
+Options:
+
+- `--coverage <file>`: explicit path to `dyno.coverage.json`.
+- `--out <file>`: write HTML output to this path (defaults to `coverage.html`
+  in the current working directory, or in a temporary directory when `--open`
+  is set).
+- `--open`: open the rendered HTML in the default browser.
+- `--config <path>`: use a specific `dyno.config.json` file.
+
+See [Skill Coverage](./coverage.md) for the `dyno.coverage.json` manifest format.
 
 ## Run Options
 
@@ -222,6 +246,11 @@ validated config and a final summary record.
                            DYNOBOX_UPLOAD_URL (see Saving Runs below).
 --upload-transcripts       Upload gzipped raw harness transcripts alongside
                            --save-run (owner-only, 7-day retention).
+--upload-coverage          Upload dyno.coverage.json and declared skill docs
+                           alongside --save-run.
+--save-all                 Shorthand for --save-run --upload-transcripts
+                           --upload-coverage (includes owner-only raw
+                           transcripts, 7-day retention).
 ```
 
 Harness IDs are `claude-code`, `codex`, `opencode`, `pi`, `cursor`, and
@@ -541,6 +570,24 @@ transcripts contain full tool outputs and local workspace data and are **not
 redacted**, so use `--upload-transcripts` only when the run contains no
 sensitive secrets. Transcript uploads are best-effort: a failed or oversized
 transcript prints a warning without discarding the saved run summary.
+
+### Uploading Skill Coverage
+
+Add `--upload-coverage` alongside `--save-run` to upload a `dyno.coverage.json`
+manifest and UTF-8 snapshots of its declared skill documents, or pass
+`--save-all` to enable `--save-run`, `--upload-transcripts`, and
+`--upload-coverage` together:
+
+```bash
+dynobox run .agents/skills/my-skill/dyno --save-run --upload-coverage
+dynobox run .agents/skills/my-skill/dyno --save-all
+```
+
+`--upload-coverage` requires `--save-run` and cannot be used with
+`DYNOBOX_UPLOAD_URL`. When a manifest is present next to the compiled dyno
+files, the CLI validates it before running harnesses. Uploaded coverage follows
+the run's visibility on the dashboard and is **not redacted**. See
+[Skill Coverage](./coverage.md) for manifest fields and size limits.
 
 ## Dashboard
 

@@ -15,6 +15,7 @@ const docFiles = [
   'how-it-works.md',
   'agent-skills.md',
   'config-authoring.md',
+  'coverage.md',
   'mcp-mocking.md',
   'cli.md',
   'ci.md',
@@ -129,13 +130,14 @@ const docMetadata: Record<
   },
   'agent-skills.md': {
     agentSummary:
-      'Install Dynobox skills from skills.sh to assess test fit, create dynos from skills, and diagnose failed runs.',
+      'Install Dynobox skills from skills.sh to assess test fit, create dynos from skills, map skill coverage, and diagnose failed runs.',
     description:
-      'Install Dynobox skills for assessing test fit, creating dynos from skills, and debugging failed runs.',
+      'Install Dynobox skills for assessing test fit, creating dynos from skills, mapping skill coverage, and debugging failed runs.',
     topics: [
       'agent skills',
       'skills.sh',
       'dynobox/skills',
+      'dyno-coverage',
       'dyno-from-skill',
       'dyno-run-debug',
       'dyno-skill-fit',
@@ -160,6 +162,21 @@ const docMetadata: Record<
       'antigravity',
     ],
   },
+  'coverage.md': {
+    agentSummary:
+      'Author dyno.coverage.json manifests mapping dyno assertions to SKILL.md lines, validate manifests, render local HTML explorers, and upload coverage to the dashboard.',
+    description:
+      'Map dyno assertions to skill document lines with dyno.coverage.json, render local HTML coverage reports, and upload coverage with saved runs.',
+    topics: [
+      'coverage',
+      'dyno.coverage.json',
+      'dynobox coverage render',
+      '--upload-coverage',
+      '--save-all',
+      'SKILL.md',
+      'dashboard',
+    ],
+  },
   'mcp-mocking.md': {
     agentSummary:
       'Provide HTTP MCP tool fixtures with mcpMocks and assert on received calls. Only declared servers are mocked; other servers in the harness profile stay real.',
@@ -180,8 +197,12 @@ const docMetadata: Record<
       'dynobox login',
       'dynobox whoami',
       'dynobox run',
+      'dynobox validate',
+      'dynobox coverage render',
       'JSON reporter',
       '--save-run',
+      '--upload-coverage',
+      '--save-all',
       'DYNOBOX_UPLOAD_URL',
       'trusted code',
       'exit codes',

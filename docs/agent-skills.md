@@ -13,6 +13,8 @@ The source lives at [`dynobox/skills`](https://github.com/dynobox/skills).
 
 ## Included Skills
 
+- `dyno-coverage`: map a skill's `SKILL.md` (and supporting docs) to its dyno
+  assertions and generate an interactive HTML coverage explorer.
 - `dyno-from-skill`: turn a `SKILL.md` into a repeatable scenario with assertions
   and fixtures.
 - `dyno-run-debug`: diagnose a failed run and propose a fix. It waits for
@@ -23,6 +25,10 @@ The source lives at [`dynobox/skills`](https://github.com/dynobox/skills).
 ## Example Prompts
 
 After installing the skills, ask your agent for the specific workflow you want:
+
+```text
+Use the dyno-coverage skill to map this skill's docs to its dynos and render a coverage report.
+```
 
 ```text
 Use the dyno-from-skill skill to create a Dynobox test for this skill.
@@ -41,4 +47,5 @@ Use the dyno-skill-fit skill to assess this skill for Dynobox coverage.
 - [Browse Dynobox skills on skills.sh](https://www.skills.sh/dynobox/skills)
 - [View the skills source on GitHub](https://github.com/dynobox/skills)
 - [Config Authoring](./config-authoring.md)
+- [Skill Coverage](./coverage.md)
 - [CI Integration](./ci.md)

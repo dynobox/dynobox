@@ -18,6 +18,8 @@ shipping a prompt, skill, or workflow change.
   and debugging failed runs.
 - [Config Authoring](./config-authoring.md): write JavaScript, TypeScript, or
   YAML dynos with the `@dynobox/sdk` helpers.
+- [Skill Coverage](./coverage.md): map dyno assertions to `SKILL.md` lines,
+  render local HTML reports, and upload coverage to the dashboard.
 - [MCP Mocks](./mcp-mocking.md): provide HTTP tool fixtures, assert on received
   calls, and see which other MCP servers stay real.
 - [CLI Reference](./cli.md): commands, flags, output modes, JSON reports, and
@@ -35,9 +37,11 @@ where you create short-lived CLI tokens for authenticated Dynobox commands. Use
 token back into the CLI.
 
 Authenticated CLI runs can upload compact summaries with
-`dynobox run --save-run`. When an upload succeeds, the CLI prints a dashboard URL
-for reviewing or sharing the saved run. Run owners can compare compatible jobs
-across saved runs to inspect assertion outcome and evidence changes.
+`dynobox run --save-run`, plus raw transcripts (`--upload-transcripts`), skill
+coverage (`--upload-coverage`), or all three with `--save-all`. When an upload
+succeeds, the CLI prints a dashboard URL for reviewing or sharing the saved run.
+Run owners can compare compatible jobs across saved runs to inspect assertion
+outcome and evidence changes.
 
 Set `DYNOBOX_UPLOAD_URL` to post the same schema v8 JSON payload to your own
 endpoint without Dynobox authentication. Saved-run data is not redacted, so do
