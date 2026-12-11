@@ -733,7 +733,7 @@ describe('buildRunUploadPayload', () => {
       RunUploadV8.parse(payload).dynos[0]!.jobs[0]!.assertions[0]!;
 
     expect(assertion.display?.observed).toBe(
-      '1. git status 2. git add README.md',
+      '1. git status\n2. git add README.md',
     );
     expect(assertion.evidence).toMatchObject({
       observedCount: 1,
