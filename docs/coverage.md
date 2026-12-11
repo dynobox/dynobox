@@ -88,8 +88,9 @@ dynobox coverage render .agents/skills/my-skill/dyno --open
 Options:
 
 - `--coverage <file>`: explicit path to `dyno.coverage.json`.
-- `--out <file>`: write HTML to a specific path (defaults to `index.html` next
-  to the manifest).
+- `--out <file>`: write HTML to a specific path (defaults to `coverage.html` in
+  the current working directory, or in a temporary directory when `--open` is
+  set).
 - `--open`: open the generated HTML file in your default browser.
 - `--config <path>`: use a specific `dyno.config.json` file.
 
@@ -113,11 +114,13 @@ Upload behavior:
 
 - Requires `--save-run` and Dynobox authentication (`dynobox login` or
   `DYNOBOX_TOKEN`). Cannot be used with `DYNOBOX_UPLOAD_URL`.
-- If a `dyno.coverage.json` manifest is present next to the compiled dyno files,
-  the CLI validates it before running harnesses so broken manifests fail fast.
-  If no manifest is found, the CLI prints a warning and runs normally.
-- If a run spans multiple `dyno.coverage.json` manifests, coverage upload fails
-  preflight; target one skill directory at a time.
+- With explicit `--upload-coverage`, a missing manifest or multiple manifests
+  across directories fail preflight before running harnesses (exit code `1`).
+- With `--save-all`, a missing manifest or multiple manifests print a warning
+  and skip coverage upload, while still running and uploading the run summary
+  and transcripts.
+- Whenever a single `dyno.coverage.json` manifest is found, the CLI validates
+  it before running harnesses so broken manifests fail fast.
 - Uploaded coverage follows the run's visibility on
   [dash.dynobox.xyz](https://dash.dynobox.xyz) and is **not redacted**. Only
   upload coverage for skill documents that do not contain secrets.

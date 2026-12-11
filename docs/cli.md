@@ -208,8 +208,9 @@ dynobox coverage render --coverage path/to/dyno.coverage.json --out report.html
 Options:
 
 - `--coverage <file>`: explicit path to `dyno.coverage.json`.
-- `--out <file>`: write HTML output to this path (defaults to `index.html` next
-  to the manifest).
+- `--out <file>`: write HTML output to this path (defaults to `coverage.html`
+  in the current working directory, or in a temporary directory when `--open`
+  is set).
 - `--open`: open the rendered HTML in the default browser.
 - `--config <path>`: use a specific `dyno.config.json` file.
 
