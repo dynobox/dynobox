@@ -17,6 +17,12 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
   different route, an unexpected status, or a request body mismatch.
 - Require Node.js 22.12.0 or later for the CLI.
 
+### `dynobox` (local runner)
+
+- Keep HTTP mocks active for verification commands. Only agent requests
+  count toward HTTP assertions. Use `--debug` to see verification requests
+  separately and identify mock failures during verification.
+
 ---
 
 ## dynobox@0.24.1 — 2026-12-10

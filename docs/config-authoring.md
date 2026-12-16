@@ -756,10 +756,20 @@ Configuration rules:
 - A handler that throws or returns an invalid response sends the client a 500
   and fails the job.
 
-Requests to mocked hosts are recorded like other HTTP events, so `http.called`
-and `http.notCalled` work against them. Mocks only see clients that honor the
-proxy settings above; to catch a client that bypasses the proxy, assert that an
-endpoint you expect was called.
+When a scenario declares `httpMocks`, verification commands use the same
+proxy, handlers, and working directory as the agent. A stateful handler sees
+changes from earlier requests in the job. For example, an agent can create
+a contact and a verification command can retrieve it.
+
+Only agent requests count toward `http.called` and `http.notCalled`. If only
+`verify.succeeds('node --test')` calls the API, the command can pass while
+`http.called` fails. The local runner keeps those requests in
+`verificationHttpEvents`, separate from the agent's `httpEvents`. A handler
+error during verification fails the job even if the command exits with zero.
+
+Both phases require a client that honors the proxy settings above. To catch
+a client that bypasses the proxy, assert that the agent called the expected
+endpoint.
 
 ## Path Helpers
 

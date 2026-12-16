@@ -813,14 +813,24 @@ export async function runJob(
     await cliMockController?.finalizePendingCalls();
     const httpEvents = httpCapture?.events ?? [];
     const httpMockFailures = httpCapture?.failures ?? [];
-    // Stop proxy before verify so verification traffic is not recorded as
-    // harness HTTP events. `finally` still calls stopHttpCapture safely.
-    await stopHttpCapture(httpCapture);
-    httpCapture = undefined;
-
-    // Lifecycle failures (exhaustion, pending calls, handler errors) fail the
-    // harness even when the process exited 0.
     const harnessCliMockFailures = cliMockController?.failures() ?? [];
+    // Only successful jobs with mocked verification commands need the proxy.
+    const willVerifyHttp =
+      !harnessTimedOut &&
+      extractionError === undefined &&
+      turnResults.at(-1)?.exitCode === 0 &&
+      harnessCliMockFailures.length === 0 &&
+      httpMockFailures.length === 0 &&
+      mcpFailures.size === 0 &&
+      Object.keys(job.scenario.httpMocks ?? {}).length > 0 &&
+      job.scenario.assertions.some(assertionRequiresVerify);
+    if (willVerifyHttp) await httpCapture?.beginVerification();
+    // Finalizing the harness can itself report unfinished HTTP handlers.
+    if (!willVerifyHttp || httpMockFailures.length > 0) {
+      await stopHttpCapture(httpCapture);
+      httpCapture = undefined;
+    }
+
     if (harnessTimedOut) {
       const partialResult =
         turnResults.length === 0 ? undefined : mergeTurnResults(turnResults);
@@ -1034,13 +1044,18 @@ export async function runJob(
         baseScriptShell,
         {...process.env, ...options.env},
       ) ?? {};
-    if (options.env !== undefined || cliMockController !== undefined) {
-      verifyOptions.env = {...(options.env ?? {}), ...verifyCliMockEnv};
-    }
+    verifyOptions.env = {
+      ...options.env,
+      ...httpCapture?.env,
+      ...verifyCliMockEnv,
+    };
     options.signal?.throwIfAborted();
     const verifyCommandResults = await runVerifyCommands(verifyOptions);
     options.signal?.throwIfAborted();
     await cliMockController?.finalizePendingCalls();
+
+    await stopHttpCapture(httpCapture);
+    const verifyHttpFailures = httpCapture?.verificationFailures ?? [];
 
     // --- 13. Verify assertions + pass/fail ---------------------------------
     // Still uses observationInput (harness-phase mocks), plus verify results.
@@ -1072,15 +1087,16 @@ export async function runJob(
     // Mock lifecycle failures during verify (or leftover pending calls) fail
     // the run even when every assertion result is passing.
     const cliMockFailures = cliMockController?.failures() ?? [];
+    const verificationFailed =
+      cliMockFailures.length > 0 || verifyHttpFailures.length > 0;
     emitProgress(options, {
       type: 'assertions.completed',
       job,
       assertionResults,
-      verificationFailed: cliMockFailures.length > 0,
+      verificationFailed,
     });
     const passed =
-      cliMockFailures.length === 0 &&
-      assertionResults.every((result) => result.passed);
+      !verificationFailed && assertionResults.every((result) => result.passed);
     const warnings = permissionWarningsFromToolEvents(harnessResult.toolEvents);
 
     return buildResult(job, {
@@ -1092,12 +1108,18 @@ export async function runJob(
       harnessOutput,
       harnessResult,
       httpEvents,
+      ...(httpCapture === undefined
+        ? {}
+        : {verificationHttpEvents: httpCapture.verificationEvents}),
       harnessCliMockCallCount: harnessCliMockCalls.length,
       // Full ordered log (harness + verify phases) for renderers/debug.
       cliMockCalls: cliMockController?.calls() ?? [],
       assertionResults,
-      verificationFailed: cliMockFailures.length > 0,
-      diagnostics: cliMockFailures.map((failure) => failure.message),
+      verificationFailed,
+      diagnostics: [
+        ...cliMockFailures.map((failure) => failure.message),
+        ...verifyHttpFailures.map((failure) => `Verification: ${failure}`),
+      ],
       warnings,
       timing: buildTiming({
         setupMs,

@@ -338,7 +338,12 @@ executable names and each recorded call with its exit code.
 
 `--debug` prints everything `--verbose` does, includes temporary work-directory
 and artifact paths, and writes debug logs inside each job's work directory when
-data is available.
+data is available. For scenarios with HTTP mocks, `http mock` identifies
+agent requests and `verify http mock` identifies verification requests.
+Both lines show the method, host, path, and response status. They omit
+query strings and request bodies. Only agent requests count toward HTTP
+assertions.
+
 Debug logs can include:
 
 - `dynobox-transcript.log`

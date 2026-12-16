@@ -23,8 +23,11 @@ import {
 export type HttpCapture = {
   env: Record<string, string>;
   events: readonly HttpEvent[];
+  verificationEvents: readonly HttpEvent[];
+  beginVerification(): Promise<void>;
   /** Handler errors, invalid responses, and unfinished mocks fail the job. */
   failures: readonly string[];
+  verificationFailures: readonly string[];
   stop(): Promise<void>;
 };
 
@@ -51,7 +54,10 @@ export async function startHttpCapture(
     },
   });
   const events: HttpEvent[] = [];
+  const verificationEvents: HttpEvent[] = [];
+  let verifying = false;
   const failures: string[] = [];
+  const verificationFailures: string[] = [];
   const byRequestId = new Map<string, HttpEvent>();
   const pendingBodyReads = new Set<Promise<void>>();
   const pendingMocks = new Map<string, string>();
@@ -64,7 +70,7 @@ export async function startHttpCapture(
     server,
     routes,
     mockedHosts,
-    events,
+    (event) => (verifying ? verificationEvents : events).push(event),
     byRequestId,
     pendingBodyReads,
   );
@@ -86,9 +92,11 @@ export async function startHttpCapture(
           return await mockResponse(mock, request, workDir);
         } catch (error) {
           const message = `${description}: ${errorMessage(error)}`;
-          // stop() already records unfinished callbacks. Their eventual
+          // Phase finalization records unfinished callbacks. Their eventual
           // rejection must not change the finalized evidence.
-          if (pendingMocks.has(request.id)) failures.push(message);
+          if (pendingMocks.has(request.id)) {
+            (verifying ? verificationFailures : failures).push(message);
+          }
           return {statusCode: 500, body: message};
         } finally {
           pendingMocks.delete(request.id);
@@ -97,19 +105,34 @@ export async function startHttpCapture(
   }
   await server.forAnyRequest().thenPassThrough();
 
+  function finalizePendingMocks() {
+    const phase = verifying ? 'verification' : 'the harness';
+    for (const description of pendingMocks.values()) {
+      (verifying ? verificationFailures : failures).push(
+        `${description}: did not complete before ${phase} finished.`,
+      );
+    }
+    pendingMocks.clear();
+  }
+
   const proxyUrl = `http://127.0.0.1:${server.port}`;
   return {
     env: buildProxyEnv(proxyUrl, ca),
     events,
+    verificationEvents,
     failures,
+    verificationFailures,
+    async beginVerification() {
+      finalizePendingMocks();
+      if (failures.length > 0) return;
+      verifying = true;
+      // Late response callbacks must not change the harness evidence.
+      byRequestId.clear();
+      await Promise.allSettled([...pendingBodyReads]);
+    },
     stop: () => {
       if (stopPromise !== undefined) return stopPromise;
-      for (const description of pendingMocks.values()) {
-        failures.push(
-          `${description}: did not complete before the harness finished.`,
-        );
-      }
-      pendingMocks.clear();
+      finalizePendingMocks();
       stopPromise = Promise.allSettled([...pendingBodyReads]).then(() =>
         server.stop(),
       );
@@ -168,13 +191,13 @@ async function subscribeToEvents(
   server: Mockttp,
   routes: readonly HttpRoute[],
   mockedHosts: ReadonlySet<string>,
-  events: HttpEvent[],
+  recordEvent: (event: HttpEvent) => void,
   byRequestId: Map<string, HttpEvent>,
   pendingBodyReads: Set<Promise<void>>,
 ): Promise<void> {
   await server.on('request-initiated', (request) => {
     const event = eventFromRequest(routes, mockedHosts, request);
-    events.push(event);
+    recordEvent(event);
     byRequestId.set(request.id, event);
   });
 

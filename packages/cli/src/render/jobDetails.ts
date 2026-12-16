@@ -111,13 +111,30 @@ export function renderHttpMockDetails(
   result: LocalRunnerResult,
   ctx: RenderContext,
 ): string {
-  return result.httpEvents
+  const harness = renderMockRequests(result.httpEvents, 'http mock', ctx);
+  if (ctx.mode !== 'debug') return harness;
+  return (
+    harness +
+    renderMockRequests(
+      result.verificationHttpEvents ?? [],
+      'verify http mock',
+      ctx,
+    )
+  );
+}
+
+function renderMockRequests(
+  events: LocalRunnerResult['httpEvents'],
+  label: string,
+  ctx: RenderContext,
+): string {
+  return events
     .filter((event) => event.mocked === true)
     .map((event) => {
       const {host, pathname} = new URL(event.url);
       const status = event.status === undefined ? 'no response' : event.status;
       const detail = escapeTerminalText(
-        `http mock: ${event.method} ${host}${pathname}`,
+        `${label}: ${event.method} ${host}${pathname}`,
       );
       const suffix = ` -> ${status}`;
       const available = Math.max(0, ctx.width - 8);

@@ -291,44 +291,55 @@ describe('startHttpCapture with HTTP mocks', () => {
     }
   });
 
-  it('finalizes pending failures once and ignores late handler errors', async () => {
-    let started!: () => void;
-    let rejectHandler!: (error: Error) => void;
-    const starting = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const response = new Promise<HttpMockResponse>((_resolve, reject) => {
-      rejectHandler = reject;
-    });
-    const isolated = (await startHttpCapture(
-      {
-        ...scenario,
-        httpMocks: {
-          'api.example.test': {
-            handler: () => {
-              started();
-              return response;
+  it.each(['harness', 'verification'])(
+    'records pending %s failures only in that phase and ignores late errors',
+    async (phase) => {
+      let started!: () => void;
+      let rejectHandler!: (error: Error) => void;
+      const starting = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const response = new Promise<HttpMockResponse>((_resolve, reject) => {
+        rejectHandler = reject;
+      });
+      const isolated = (await startHttpCapture(
+        {
+          ...scenario,
+          httpMocks: {
+            'api.example.test': {
+              handler: () => {
+                started();
+                return response;
+              },
             },
           },
         },
-      },
-      '/work/dir',
-    ))!;
-    const pendingRequest = curlVia(isolated.env, 'http://api.example.test/');
-    try {
-      await starting;
-      await isolated.stop();
-      await isolated.stop();
-      expect(isolated.failures).toEqual([
-        'HTTP mock for api.example.test failed on GET http://api.example.test/: did not complete before the harness finished.',
-      ]);
-      rejectHandler(new Error('late handler failure'));
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(isolated.failures).toHaveLength(1);
-    } finally {
-      rejectHandler(new Error('late handler failure'));
-      await isolated.stop();
-      await pendingRequest;
-    }
-  });
+        '/work/dir',
+      ))!;
+      if (phase === 'verification') await isolated.beginVerification();
+      const pendingRequest = curlVia(isolated.env, 'http://api.example.test/');
+      try {
+        await starting;
+        if (phase === 'harness') await isolated.beginVerification();
+        await isolated.stop();
+        await isolated.stop();
+        const expected = phase === 'harness' ? 'the harness' : 'verification';
+        const message = `HTTP mock for api.example.test failed on GET http://api.example.test/: did not complete before ${expected} finished.`;
+        expect(isolated.failures).toEqual(phase === 'harness' ? [message] : []);
+        expect(isolated.verificationFailures).toEqual(
+          phase === 'verification' ? [message] : [],
+        );
+        rejectHandler(new Error('late handler failure'));
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect([
+          ...isolated.failures,
+          ...isolated.verificationFailures,
+        ]).toEqual([message]);
+      } finally {
+        rejectHandler(new Error('late handler failure'));
+        await isolated.stop();
+        await pendingRequest;
+      }
+    },
+  );
 });
