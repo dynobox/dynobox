@@ -8,6 +8,7 @@ import {
   type ArtifactUnchangedEvidence,
   extractObservedCommands,
   extractSkillFiles,
+  httpEventMatchesEndpoint,
   inspectArtifact,
   stringsFromUnknown,
   toolEventMatchesUrl,
@@ -345,8 +346,8 @@ function describeHttpFailure(
   }
 
   if (events.length === 0) return 'no HTTP requests observed';
-  const matches = events.filter(
-    (event) => event.endpointId === assertion.endpointId,
+  const matches = events.filter((event) =>
+    httpEventMatchesEndpoint(event, assertion.endpointId),
   );
   if (matches.length === 0) {
     const others = [...new Set(events.map(describeRequest))];

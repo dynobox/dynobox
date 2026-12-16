@@ -917,6 +917,19 @@ describe('HTTP failure details', () => {
     expect(output).not.toContain('example.test/d');
   });
 
+  it('reports a body mismatch for another endpoint on the same route', () => {
+    const output = render([
+      {
+        ...request,
+        endpointId: 'endpoint.test.save',
+        additionalEndpointIds: [update.endpointId],
+      },
+    ]);
+    expect(output).toContain(
+      '1 request with status 200, request body did not match',
+    );
+  });
+
   it('reports status mismatches before body mismatches', () => {
     const output = render([
       {...request, status: 401},

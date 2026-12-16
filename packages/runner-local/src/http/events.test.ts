@@ -1,3 +1,4 @@
+import {evaluateAssertions} from '@dynobox/evaluators';
 import type {IrScenario} from '@dynobox/sdk/ir';
 import {describe, expect, it} from 'vitest';
 
@@ -81,6 +82,57 @@ describe('HTTP event helpers', () => {
       'endpoint.http.deleteUser',
     ]);
   });
+
+  it.each(['lookup', 'remove'])(
+    'checks both GraphQL operations when %s is declared first',
+    (first) => {
+      const url = 'https://api.example.test/graphql';
+      const keys =
+        first === 'lookup' ? ['lookup', 'remove'] : ['remove', 'lookup'];
+      const shared: IrScenario = {
+        ...scenario,
+        endpoints: keys.map((key) => ({id: key, key, method: 'POST', url})),
+        assertions: [
+          {
+            id: 'read',
+            type: 'anyOf',
+            steps: [
+              {
+                type: 'http.called',
+                endpointId: 'lookup',
+                json: {operationName: 'Lookup'},
+              },
+              {type: 'transcript.contains', text: 'cache hit'},
+            ],
+          },
+          {
+            id: 'no-delete',
+            type: 'http.notCalled',
+            endpointId: 'remove',
+            json: {operationName: 'Delete'},
+          },
+        ],
+      };
+      const routes = buildHttpRoutes(shared);
+      function evaluate(operationName: string, transcript: string) {
+        const event = createHttpEvent({
+          routes,
+          method: 'POST',
+          url,
+          requestBody: JSON.stringify({operationName}),
+        });
+        return evaluateAssertions({
+          assertions: shared.assertions,
+          toolEvents: [],
+          transcript,
+          httpEvents: [event],
+        }).map((result) => result.passed);
+      }
+
+      expect(evaluate('Delete', 'cache hit')).toEqual([true, false]);
+      expect(evaluate('Lookup', '')).toEqual([true, true]);
+    },
+  );
 
   it('builds routes only for asserted endpoints', () => {
     expect(buildHttpRoutes(scenario)).toEqual([

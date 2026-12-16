@@ -49,6 +49,7 @@ export type {
   ObservedCommand,
 } from './commandAssertions.js';
 export {extractObservedCommands} from './commandAssertions.js';
+export {httpEventMatchesEndpoint} from './httpAssertions.js';
 export type {ArtifactInspection} from './inspection.js';
 export {
   extractSkillFiles,

@@ -6,6 +6,8 @@ export type {ToolEvent} from '@dynobox/sdk';
 /** Canonical HTTP event shape consumed by HTTP assertion evaluators. */
 export type HttpEvent = {
   endpointId: string | null;
+  /** Other asserted endpoints with the same method and normalized URL. */
+  additionalEndpointIds?: readonly string[];
   method: string;
   url: string;
   host: string;

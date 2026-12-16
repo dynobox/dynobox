@@ -39,14 +39,23 @@ export function matchHttpEndpointId(
   method: string,
   url: string,
 ): string | null {
+  return matchHttpEndpointIds(routes, method, url)[0] ?? null;
+}
+
+function matchHttpEndpointIds(
+  routes: readonly HttpRoute[],
+  method: string,
+  url: string,
+): string[] {
   const normalizedMethod = method.toUpperCase();
   const normalizedUrl = normalizeUrl(url);
-  const match = routes.find(
-    (route) =>
-      route.method === normalizedMethod &&
-      normalizeUrl(route.url) === normalizedUrl,
-  );
-  return match?.endpointId ?? null;
+  return routes
+    .filter(
+      (route) =>
+        route.method === normalizedMethod &&
+        normalizeUrl(route.url) === normalizedUrl,
+    )
+    .map((route) => route.endpointId);
 }
 
 export function createHttpEvent(input: {
@@ -59,13 +68,21 @@ export function createHttpEvent(input: {
   timestamp?: string | undefined;
   mocked?: boolean | undefined;
 }): HttpEvent {
+  const [endpointId, ...additionalEndpointIds] = matchHttpEndpointIds(
+    input.routes,
+    input.method,
+    input.url,
+  );
   const event: HttpEvent = {
-    endpointId: matchHttpEndpointId(input.routes, input.method, input.url),
+    endpointId: endpointId ?? null,
     method: input.method.toUpperCase(),
     url: normalizeUrl(input.url),
     host: input.host ?? hostFromUrl(input.url),
     timestamp: input.timestamp ?? new Date().toISOString(),
   };
+  if (additionalEndpointIds.length > 0) {
+    event.additionalEndpointIds = additionalEndpointIds;
+  }
   if (input.status !== undefined) event.status = input.status;
   if (input.requestBody !== undefined && input.requestBody.length > 0) {
     event.requestBody = input.requestBody;
