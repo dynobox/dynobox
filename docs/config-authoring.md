@@ -756,9 +756,11 @@ Configuration rules:
 - A handler that throws or returns an invalid response sends the client a 500
   and fails the job.
 
-When a scenario declares `httpMocks`, verification commands use the same
-proxy, handlers, and working directory as the agent. A stateful handler sees
-changes from earlier requests in the job. For example, an agent can create
+When a scenario declares `httpMocks`, verification commands use a new proxy
+address with the same handlers and working directory as the agent. Dynobox
+closes the agent's proxy before running verification, so background processes
+that kept the agent's proxy settings cannot send requests to the verification
+mock. Handler state persists across phases. For example, an agent can create
 a contact and a verification command can retrieve it.
 
 If a mocked request is still uploading or its handler is still running when

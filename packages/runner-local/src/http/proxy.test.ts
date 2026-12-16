@@ -291,6 +291,50 @@ describe('startHttpCapture with HTTP mocks', () => {
     }
   });
 
+  it('retires the harness proxy before verification can use the shared handler', async () => {
+    const paths: string[] = [];
+    const isolated = (await startHttpCapture(
+      {
+        ...scenario,
+        httpMocks: {
+          'api.example.test': {
+            handler: ({path}) => {
+              paths.push(path);
+              return {status: 200, body: paths.join(',')};
+            },
+          },
+        },
+      },
+      '/work/dir',
+    ))!;
+    const harnessEnv = {...isolated.env};
+    const url = 'https://api.example.test';
+    try {
+      await curlVia(harnessEnv, url + '/agent');
+      await Promise.all([
+        isolated.beginVerification(),
+        isolated.beginVerification(),
+      ]);
+      const late = await curlVia(harnessEnv, url + '/late');
+      expect(late).toBe('');
+      expect(isolated.env.HTTPS_PROXY).not.toBe(harnessEnv.HTTPS_PROXY);
+      expect(await curlVia(isolated.env, url + '/verify')).toContain(
+        '/agent,/verify',
+      );
+      expect(paths).toEqual(['/agent', '/verify']);
+      expect(isolated.events.map((event) => event.url)).toEqual([
+        url + '/agent',
+      ]);
+      expect(isolated.verificationEvents.map((event) => event.url)).toEqual([
+        url + '/verify',
+      ]);
+      expect(isolated.failures).toEqual([]);
+      expect(isolated.verificationFailures).toEqual([]);
+    } finally {
+      await isolated.stop();
+    }
+  });
+
   it('rejects a mock upload that finishes after the harness exits', async () => {
     const handler = vi.fn(() => ({status: 200}));
     const isolated = (await startHttpCapture(
@@ -342,9 +386,22 @@ describe('startHttpCapture with HTTP mocks', () => {
   it('clears a client-aborted upload that never reached the mock handler', async () => {
     const handler = vi.fn(() => ({status: 200, body: 'ok'}));
     const isolated = (await startHttpCapture(
-      {...scenario, httpMocks: {'api.example.test': {handler}}},
+      {
+        ...scenario,
+        httpMocks: {'api.example.test': {handler}},
+        endpoints: [
+          {
+            id: 'upload',
+            key: 'upload',
+            method: 'POST',
+            url: 'http://api.example.test/upload',
+          },
+        ],
+        assertions: [{id: 'check', type: 'http.called', endpointId: 'upload'}],
+      },
       '/work/dir',
     ))!;
+    const stderr = vi.spyOn(console, 'error');
     const aborted = httpRequest(isolated.env.HTTP_PROXY!, {
       method: 'POST',
       path: 'http://api.example.test/upload',
@@ -366,6 +423,7 @@ describe('startHttpCapture with HTTP mocks', () => {
       );
       expect(retry).toContain('HTTP/1.1 200');
       expect(handler).toHaveBeenCalledTimes(1);
+      expect(stderr).not.toHaveBeenCalledWith(expect.any(Error));
 
       await isolated.beginVerification();
       expect(isolated.failures).toEqual([]);
@@ -378,6 +436,7 @@ describe('startHttpCapture with HTTP mocks', () => {
       expect(verify).toContain('HTTP/1.1 200');
       expect(isolated.verificationEvents).toHaveLength(1);
     } finally {
+      stderr.mockRestore();
       aborted.destroy();
       await isolated.stop();
     }

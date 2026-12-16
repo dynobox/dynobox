@@ -1961,6 +1961,40 @@ describe('runJob', () => {
     },
   );
 
+  it('denies a background harness worker access to verification mocks', async () => {
+    const url = 'http://api.example.test/upload';
+    const handler = vi.fn(() => ({status: 200}));
+    // Keep the original proxy environment and send only after verify starts.
+    const waitForFile = (path: string) =>
+      `i=0; while [ ! -s ${path} ]; do i=$((i + 1)); [ "$i" -lt 150 ] || exit 1; sleep 0.02; done`;
+    const harness = new CommandHarness(`(
+      ${waitForFile('verifying')};
+      curl -fsS --max-time 2 -d forbidden ${url};
+      echo $? > worker-exit;
+    ) </dev/null >/dev/null 2>&1 &`);
+    const result = await runJob(
+      createJob({
+        httpMocks: {'api.example.test': {handler}},
+        endpoints: [{id: 'upload', key: 'upload', method: 'POST', url}],
+        assertions: [
+          {id: 'forbidden', type: 'http.notCalled', endpointId: 'upload'},
+          {
+            id: 'check',
+            type: 'verify.command',
+            command: `echo start > verifying; ${waitForFile('worker-exit')}; test "$(cat worker-exit)" != 0`,
+            exitCode: 0,
+          },
+        ],
+      }),
+      {scratchRoot: createScratchRoot(), harnesses: [harness]},
+    );
+
+    expect(result.status).toBe('passed');
+    expect(handler).not.toHaveBeenCalled();
+    expect(result.httpEvents).toEqual([]);
+    expect(result.verificationHttpEvents).toEqual([]);
+  });
+
   it('shares HTTP mocks with verify but keeps verification requests out of assertions', async () => {
     const url = 'https://api.example.test/contact';
     const endpointId = 'endpoint.contact';
