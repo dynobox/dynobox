@@ -34,6 +34,14 @@ export type HttpCapture = {
 
 type HttpMockConfig = NonNullable<IrScenario['httpMocks']>[string];
 
+type CapturePhase =
+  | 'harness'
+  | 'draining_harness'
+  | 'harness_finalized'
+  | 'verification'
+  | 'draining_verification'
+  | 'closed';
+
 export async function startHttpCapture(
   scenario: IrScenario,
   workDir: string,
@@ -56,14 +64,18 @@ export async function startHttpCapture(
   });
   const events: HttpEvent[] = [];
   const verificationEvents: HttpEvent[] = [];
-  let verifying = false;
   const failures: string[] = [];
   const verificationFailures: string[] = [];
   const byRequestId = new Map<string, HttpEvent>();
   const pendingBodyReads = new Set<Promise<void>>();
   const pendingMocks = new Map<string, string>();
-  let acceptingMocks = true;
+  const activeCallbacks = new Set<string>();
+  let phase: CapturePhase = 'harness';
+  let beginVerificationPromise: Promise<void> | undefined;
   let stopPromise: Promise<void> | undefined;
+
+  const isAcceptingMocks = () =>
+    phase === 'harness' || phase === 'verification';
 
   // Avoid well-known development ports that unrelated clients may poll.
   await server.start(0);
@@ -73,7 +85,16 @@ export async function startHttpCapture(
     routes,
     mockedHosts,
     (id, event) => {
-      (verifying ? verificationEvents : events).push(event);
+      if (phase === 'harness' || phase === 'draining_harness') {
+        events.push(event);
+      } else if (
+        phase === 'verification' ||
+        phase === 'draining_verification'
+      ) {
+        verificationEvents.push(event);
+      } else {
+        return false;
+      }
       // A mock is pending from the headers onward, including a partial upload.
       if (event.mocked) {
         const url = new URL(event.url);
@@ -81,6 +102,14 @@ export async function startHttpCapture(
           id,
           `HTTP mock for ${event.host} failed on ${event.method} ${url.origin}${url.pathname}`,
         );
+      }
+      return true;
+    },
+    (id) => {
+      // Clear uploads aborted by the client before their mock callback runs.
+      // Active callbacks stay pending until they settle.
+      if (phase !== 'closed' && !activeCallbacks.has(id)) {
+        pendingMocks.delete(id);
       }
     },
     byRequestId,
@@ -95,43 +124,55 @@ export async function startHttpCapture(
       .forHostname(hostname)
       .always()
       .thenCallback(async (request) => {
-        // Mockttp queues request-initiated asynchronously. A small body can
-        // reach this callback before the queued notification runs.
-        if (!pendingMocks.has(request.id)) await setImmediate();
-        const description = pendingMocks.get(request.id);
-        if (!acceptingMocks || description === undefined) {
-          return {statusCode: 500, body: 'HTTP mock phase has ended.'};
-        }
+        activeCallbacks.add(request.id);
         try {
-          return await mockResponse(mock, request, workDir);
-        } catch (error) {
-          const message = `${description}: ${errorMessage(error)}`;
-          // Phase finalization records unfinished callbacks. Their eventual
-          // rejection must not change the finalized evidence.
-          if (acceptingMocks) {
-            (verifying ? verificationFailures : failures).push(message);
+          // Mockttp queues request-initiated asynchronously. A small body can
+          // reach this callback before the queued notification runs.
+          if (!pendingMocks.has(request.id)) await setImmediate();
+          const description = pendingMocks.get(request.id);
+          if (!isAcceptingMocks() || description === undefined) {
+            return {statusCode: 500, body: 'HTTP mock phase has ended.'};
           }
-          return {statusCode: 500, body: message};
+          const callbackPhase = phase;
+          try {
+            return await mockResponse(mock, request, workDir);
+          } catch (error) {
+            const message = `${description}: ${errorMessage(error)}`;
+            // Phase finalization records unfinished callbacks. Their eventual
+            // rejection must not change the finalized evidence.
+            if (phase === callbackPhase) {
+              (callbackPhase === 'verification'
+                ? verificationFailures
+                : failures
+              ).push(message);
+            }
+            return {statusCode: 500, body: message};
+          } finally {
+            // Keep the handoff snapshot intact even if a handler settles
+            // while queued header notifications are draining.
+            if (phase === callbackPhase) pendingMocks.delete(request.id);
+          }
         } finally {
-          // Keep the handoff snapshot intact even if a handler settles
-          // while queued header notifications are draining.
-          if (acceptingMocks) pendingMocks.delete(request.id);
+          activeCallbacks.delete(request.id);
         }
       });
   }
   await server.forAnyRequest().thenPassThrough();
 
-  async function finalizePendingMocks() {
+  async function finalizePendingMocks(target: 'harness' | 'verification') {
     // Block new handlers while draining queued request notifications.
-    acceptingMocks = false;
+    phase = target === 'harness' ? 'draining_harness' : 'draining_verification';
     await setImmediate();
-    const phase = verifying ? 'verification' : 'the harness';
+    const label = target === 'harness' ? 'the harness' : 'verification';
+    const targetFailures =
+      target === 'harness' ? failures : verificationFailures;
     for (const description of pendingMocks.values()) {
-      (verifying ? verificationFailures : failures).push(
-        `${description}: did not complete before ${phase} finished.`,
+      targetFailures.push(
+        `${description}: did not complete before ${label} finished.`,
       );
     }
     pendingMocks.clear();
+    phase = target === 'harness' ? 'harness_finalized' : 'closed';
   }
 
   const proxyUrl = `http://127.0.0.1:${server.port}`;
@@ -141,21 +182,36 @@ export async function startHttpCapture(
     verificationEvents,
     failures,
     verificationFailures,
-    async beginVerification() {
-      await finalizePendingMocks();
-      if (failures.length > 0) return;
-      verifying = true;
-      acceptingMocks = true;
-      // Late response callbacks must not change the harness evidence.
-      byRequestId.clear();
-      await Promise.allSettled([...pendingBodyReads]);
+    beginVerification() {
+      if (beginVerificationPromise !== undefined) {
+        return beginVerificationPromise;
+      }
+      if (phase !== 'harness') return Promise.resolve();
+      beginVerificationPromise = (async () => {
+        await finalizePendingMocks('harness');
+        // Late response callbacks must not change the harness evidence.
+        byRequestId.clear();
+        if (failures.length > 0) {
+          phase = 'closed';
+          return;
+        }
+        await Promise.allSettled([...pendingBodyReads]);
+        phase = 'verification';
+      })();
+      return beginVerificationPromise;
     },
     stop: () => {
       if (stopPromise !== undefined) return stopPromise;
-      stopPromise = finalizePendingMocks().then(async () => {
+      stopPromise = (async () => {
+        await beginVerificationPromise;
+        if (phase === 'harness' || phase === 'verification') {
+          await finalizePendingMocks(phase);
+        }
+        phase = 'closed';
+        byRequestId.clear();
         await Promise.allSettled([...pendingBodyReads]);
         await server.stop();
-      });
+      })();
       return stopPromise;
     },
   };
@@ -211,14 +267,19 @@ async function subscribeToEvents(
   server: Mockttp,
   routes: readonly HttpRoute[],
   mockedHosts: ReadonlySet<string>,
-  recordEvent: (id: string, event: HttpEvent) => void,
+  recordEvent: (id: string, event: HttpEvent) => boolean,
+  onAbort: (id: string) => void,
   byRequestId: Map<string, HttpEvent>,
   pendingBodyReads: Set<Promise<void>>,
 ): Promise<void> {
   await server.on('request-initiated', (request) => {
     const event = eventFromRequest(routes, mockedHosts, request);
-    recordEvent(request.id, event);
+    if (!recordEvent(request.id, event)) return;
     byRequestId.set(request.id, event);
+  });
+
+  await server.on('abort', (request) => {
+    onAbort(request.id);
   });
 
   await server.on('request', (request) => {
