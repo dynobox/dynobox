@@ -20,7 +20,8 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 ### `dynobox` (local runner)
 
 - Keep HTTP mocks active for verification commands. Only agent requests
-  count toward HTTP assertions. Use `--debug` to see verification requests
+  count toward HTTP assertions. Unfinished mocked requests fail the job
+  before verification starts. Use `--debug` to see verification requests
   separately and identify mock failures during verification.
 
 ---

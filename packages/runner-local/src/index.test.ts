@@ -1892,7 +1892,13 @@ describe('runJob', () => {
     }
   });
 
-  it.each(['timeout', 'nonzero exit', 'extraction error', 'mock failure'])(
+  it.each([
+    'timeout',
+    'nonzero exit',
+    'extraction error',
+    'mock failure',
+    'unfinished upload',
+  ])(
     'stops HTTP capture before reporting a harness %s and skips verification',
     async (failure) => {
       const harness = new RecordingHarness({
@@ -1908,12 +1914,15 @@ describe('runJob', () => {
         });
       }
       const stop = vi.fn(async () => {});
-      const beginVerification = vi.fn(async () => {});
+      const failures = failure === 'mock failure' ? ['mock failed'] : [];
+      const beginVerification = vi.fn(async () => {
+        if (failure === 'unfinished upload') failures.push(PENDING_HTTP_MOCK);
+      });
       vi.mocked(startHttpCapture).mockResolvedValueOnce({
         env: {},
         events: [],
         verificationEvents: [],
-        failures: failure === 'mock failure' ? ['mock failed'] : [],
+        failures,
         verificationFailures: [],
         stop,
         beginVerification,
@@ -1941,7 +1950,13 @@ describe('runJob', () => {
       );
 
       expect(result.status).toBe('harness_failed');
-      expect(beginVerification).not.toHaveBeenCalled();
+      if (failure === 'unfinished upload') {
+        expect(beginVerification).toHaveBeenCalledOnce();
+        expect(result.diagnostics).toEqual([PENDING_HTTP_MOCK]);
+      } else {
+        expect(beginVerification).not.toHaveBeenCalled();
+      }
+      expect(result.assertionResults).toEqual([]);
       expect(result.verificationHttpEvents).toBeUndefined();
     },
   );

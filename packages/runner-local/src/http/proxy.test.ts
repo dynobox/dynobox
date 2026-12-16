@@ -291,15 +291,57 @@ describe('startHttpCapture with HTTP mocks', () => {
     }
   });
 
-  it.each(['harness', 'verification'])(
-    'records pending %s failures only in that phase and ignores late errors',
-    async (phase) => {
+  it('rejects a mock upload that finishes after the harness exits', async () => {
+    const handler = vi.fn(() => ({status: 200}));
+    const isolated = (await startHttpCapture(
+      {...scenario, httpMocks: {'api.example.test': {handler}}},
+      '/work/dir',
+    ))!;
+    const request = httpRequest(isolated.env.HTTP_PROXY!, {
+      method: 'POST',
+      path: 'http://api.example.test/graphql?token=secret',
+    });
+    const status = new Promise<number | undefined>((resolve, reject) => {
+      request.on('response', (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      request.on('error', reject);
+    });
+    try {
+      request.write('{"operationName":');
+      await vi.waitFor(() => expect(isolated.events).toHaveLength(1));
+      await isolated.beginVerification();
+      request.end('"Delete"}');
+
+      expect(await status).toBe(500);
+      expect(handler).not.toHaveBeenCalled();
+      expect(isolated.failures).toEqual([
+        'HTTP mock for api.example.test failed on POST http://api.example.test/graphql: did not complete before the harness finished.',
+      ]);
+      expect(isolated.verificationEvents).toEqual([]);
+      expect(isolated.verificationFailures).toEqual([]);
+    } finally {
+      request.destroy();
+      await isolated.stop();
+    }
+  });
+
+  it.each([
+    {phase: 'harness', resolveAtHandoff: false},
+    {phase: 'harness', resolveAtHandoff: true},
+    {phase: 'verification', resolveAtHandoff: false},
+  ])(
+    'records one pending $phase failure (resolve at handoff: $resolveAtHandoff)',
+    async ({phase, resolveAtHandoff}) => {
       let started!: () => void;
+      let resolveHandler!: (response: HttpMockResponse) => void;
       let rejectHandler!: (error: Error) => void;
       const starting = new Promise<void>((resolve) => {
         started = resolve;
       });
-      const response = new Promise<HttpMockResponse>((_resolve, reject) => {
+      const response = new Promise<HttpMockResponse>((resolve, reject) => {
+        resolveHandler = resolve;
         rejectHandler = reject;
       });
       const isolated = (await startHttpCapture(
@@ -320,7 +362,11 @@ describe('startHttpCapture with HTTP mocks', () => {
       const pendingRequest = curlVia(isolated.env, 'http://api.example.test/');
       try {
         await starting;
-        if (phase === 'harness') await isolated.beginVerification();
+        if (phase === 'harness') {
+          const handoff = isolated.beginVerification();
+          if (resolveAtHandoff) resolveHandler({status: 200});
+          await handoff;
+        }
         await isolated.stop();
         await isolated.stop();
         const expected = phase === 'harness' ? 'the harness' : 'verification';

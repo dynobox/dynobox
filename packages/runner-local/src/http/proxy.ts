@@ -1,4 +1,5 @@
 import {validateHeaderName, validateHeaderValue} from 'node:http';
+import {setImmediate} from 'node:timers/promises';
 
 import type {HttpEvent} from '@dynobox/evaluators';
 import type {IrScenario} from '@dynobox/sdk/ir';
@@ -61,6 +62,7 @@ export async function startHttpCapture(
   const byRequestId = new Map<string, HttpEvent>();
   const pendingBodyReads = new Set<Promise<void>>();
   const pendingMocks = new Map<string, string>();
+  let acceptingMocks = true;
   let stopPromise: Promise<void> | undefined;
 
   // Avoid well-known development ports that unrelated clients may poll.
@@ -70,7 +72,17 @@ export async function startHttpCapture(
     server,
     routes,
     mockedHosts,
-    (event) => (verifying ? verificationEvents : events).push(event),
+    (id, event) => {
+      (verifying ? verificationEvents : events).push(event);
+      // A mock is pending from the headers onward, including a partial upload.
+      if (event.mocked) {
+        const url = new URL(event.url);
+        pendingMocks.set(
+          id,
+          `HTTP mock for ${event.host} failed on ${event.method} ${url.origin}${url.pathname}`,
+        );
+      }
+    },
     byRequestId,
     pendingBodyReads,
   );
@@ -83,29 +95,36 @@ export async function startHttpCapture(
       .forHostname(hostname)
       .always()
       .thenCallback(async (request) => {
-        if (stopPromise !== undefined)
-          return {statusCode: 500, body: 'HTTP mock capture has stopped.'};
-        const url = new URL(request.url);
-        const description = `HTTP mock for ${hostname} failed on ${request.method} ${url.origin}${url.pathname}`;
-        pendingMocks.set(request.id, description);
+        // Mockttp queues request-initiated asynchronously. A small body can
+        // reach this callback before the queued notification runs.
+        if (!pendingMocks.has(request.id)) await setImmediate();
+        const description = pendingMocks.get(request.id);
+        if (!acceptingMocks || description === undefined) {
+          return {statusCode: 500, body: 'HTTP mock phase has ended.'};
+        }
         try {
           return await mockResponse(mock, request, workDir);
         } catch (error) {
           const message = `${description}: ${errorMessage(error)}`;
           // Phase finalization records unfinished callbacks. Their eventual
           // rejection must not change the finalized evidence.
-          if (pendingMocks.has(request.id)) {
+          if (acceptingMocks) {
             (verifying ? verificationFailures : failures).push(message);
           }
           return {statusCode: 500, body: message};
         } finally {
-          pendingMocks.delete(request.id);
+          // Keep the handoff snapshot intact even if a handler settles
+          // while queued header notifications are draining.
+          if (acceptingMocks) pendingMocks.delete(request.id);
         }
       });
   }
   await server.forAnyRequest().thenPassThrough();
 
-  function finalizePendingMocks() {
+  async function finalizePendingMocks() {
+    // Block new handlers while draining queued request notifications.
+    acceptingMocks = false;
+    await setImmediate();
     const phase = verifying ? 'verification' : 'the harness';
     for (const description of pendingMocks.values()) {
       (verifying ? verificationFailures : failures).push(
@@ -123,19 +142,20 @@ export async function startHttpCapture(
     failures,
     verificationFailures,
     async beginVerification() {
-      finalizePendingMocks();
+      await finalizePendingMocks();
       if (failures.length > 0) return;
       verifying = true;
+      acceptingMocks = true;
       // Late response callbacks must not change the harness evidence.
       byRequestId.clear();
       await Promise.allSettled([...pendingBodyReads]);
     },
     stop: () => {
       if (stopPromise !== undefined) return stopPromise;
-      finalizePendingMocks();
-      stopPromise = Promise.allSettled([...pendingBodyReads]).then(() =>
-        server.stop(),
-      );
+      stopPromise = finalizePendingMocks().then(async () => {
+        await Promise.allSettled([...pendingBodyReads]);
+        await server.stop();
+      });
       return stopPromise;
     },
   };
@@ -191,13 +211,13 @@ async function subscribeToEvents(
   server: Mockttp,
   routes: readonly HttpRoute[],
   mockedHosts: ReadonlySet<string>,
-  recordEvent: (event: HttpEvent) => void,
+  recordEvent: (id: string, event: HttpEvent) => void,
   byRequestId: Map<string, HttpEvent>,
   pendingBodyReads: Set<Promise<void>>,
 ): Promise<void> {
   await server.on('request-initiated', (request) => {
     const event = eventFromRequest(routes, mockedHosts, request);
-    recordEvent(event);
+    recordEvent(request.id, event);
     byRequestId.set(request.id, event);
   });
 

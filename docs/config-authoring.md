@@ -761,6 +761,9 @@ proxy, handlers, and working directory as the agent. A stateful handler sees
 changes from earlier requests in the job. For example, an agent can create
 a contact and a verification command can retrieve it.
 
+If a mocked request is still uploading or its handler is still running when
+the harness exits, the job fails and verification commands are skipped.
+
 Only agent requests count toward `http.called` and `http.notCalled`. If only
 `verify.succeeds('node --test')` calls the API, the command can pass while
 `http.called` fails. The local runner keeps those requests in
