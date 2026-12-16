@@ -325,8 +325,12 @@ function formatCommandCalledFailure(observedCount: number): string {
 // Show that a query affected URL matching without exposing credentials or parameters.
 function describeRoute(value: string): string {
   const url = URL.parse(value);
-  if (url === null) return '(unknown URL)';
-  return `${url.origin}${url.pathname}${url.search ? ' (with query)' : ''}`;
+  if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    return '(unknown URL)';
+  }
+  const hasQuery =
+    url.search !== '' || url.href.split('#', 1)[0]!.includes('?');
+  return `${url.origin}${url.pathname}${hasQuery ? ' (with query)' : ''}`;
 }
 
 function describeRequest(event: HttpEvent): string {

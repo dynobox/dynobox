@@ -881,13 +881,38 @@ describe('HTTP failure details', () => {
       'PUT https://example.test/update (with query) -> 200',
     );
     expect(output).not.toContain('token');
+
+    const bareQuery = render([
+      {
+        ...request,
+        endpointId: null,
+        url: 'https://example.test/update?#secret',
+      },
+    ]);
+    expect(bareQuery).toContain(
+      'PUT https://example.test/update (with query) -> 200',
+    );
+
+    const fragmentOnly = render([
+      {
+        ...request,
+        endpointId: null,
+        url: 'https://example.test/update#?secret',
+      },
+    ]);
+    expect(fragmentOnly).toContain('PUT https://example.test/update -> 200');
+    expect(fragmentOnly).not.toContain('(with query)');
   });
 
-  it('does not print an invalid request URL', () => {
-    const output = render([
-      {...request, endpointId: null, url: 'invalid secret'},
-    ]);
-    expect(output).toContain('PUT (unknown URL) -> 200');
+  it('does not print an invalid or non-HTTP request URL', () => {
+    for (const url of [
+      'invalid secret',
+      'blob:https://user:secret@example.test/id',
+      'data:text/plain,secret',
+    ]) {
+      const output = render([{...request, endpointId: null, url}]);
+      expect(output).toContain('PUT (unknown URL) -> 200');
+    }
   });
 
   it('keeps the evaluator message when no request body matcher was specified', () => {
