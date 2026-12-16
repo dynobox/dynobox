@@ -186,7 +186,9 @@ export async function startHttpCapture(
       if (beginVerificationPromise !== undefined) {
         return beginVerificationPromise;
       }
-      if (phase !== 'harness') return Promise.resolve();
+      if (stopPromise !== undefined || phase !== 'harness') {
+        return Promise.resolve();
+      }
       beginVerificationPromise = (async () => {
         await finalizePendingMocks('harness');
         // Late response callbacks must not change the harness evidence.
@@ -203,7 +205,9 @@ export async function startHttpCapture(
     stop: () => {
       if (stopPromise !== undefined) return stopPromise;
       stopPromise = (async () => {
-        await beginVerificationPromise;
+        if (beginVerificationPromise !== undefined) {
+          await beginVerificationPromise;
+        }
         if (phase === 'harness' || phase === 'verification') {
           await finalizePendingMocks(phase);
         }

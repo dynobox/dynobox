@@ -493,4 +493,34 @@ describe('startHttpCapture with HTTP mocks', () => {
       }
     },
   );
+
+  it('ignores beginVerification called synchronously after stop begins', async () => {
+    const isolated = (await startHttpCapture(
+      {...scenario, httpMocks: {'api.example.test': {response: {status: 200}}}},
+      '/work/dir',
+    ))!;
+    const pending = httpRequest(isolated.env.HTTP_PROXY!, {
+      method: 'POST',
+      path: 'http://api.example.test/upload',
+    });
+    pending.on('error', () => {});
+    try {
+      pending.write('partial');
+      await vi.waitFor(() => expect(isolated.events).toHaveLength(1));
+
+      const stopping = isolated.stop();
+      const handoff = isolated.beginVerification();
+      await stopping;
+      expect(isolated.failures).toEqual([
+        'HTTP mock for api.example.test failed on POST http://api.example.test/upload: did not complete before the harness finished.',
+      ]);
+      await handoff;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(isolated.failures).toHaveLength(1);
+      expect(isolated.verificationFailures).toEqual([]);
+    } finally {
+      pending.destroy();
+      await isolated.stop();
+    }
+  });
 });
