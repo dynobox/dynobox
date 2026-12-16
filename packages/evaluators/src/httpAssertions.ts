@@ -8,12 +8,22 @@ import type {AssertionResult, HttpEvent} from './types.js';
 type HttpCalledAssertion = Extract<IrAssertion, {type: 'http.called'}>;
 type HttpNotCalledAssertion = Extract<IrAssertion, {type: 'http.notCalled'}>;
 
+export function httpEventMatchesEndpoint(
+  event: HttpEvent,
+  endpointId: string,
+): boolean {
+  return (
+    event.endpointId === endpointId ||
+    event.additionalEndpointIds?.includes(endpointId) === true
+  );
+}
+
 export function evaluateHttpCalled(
   assertion: HttpCalledAssertion,
   httpEvents: readonly HttpEvent[],
 ): AssertionResult {
-  const matches = httpEvents.filter(
-    (event) => event.endpointId === assertion.endpointId,
+  const matches = httpEvents.filter((event) =>
+    httpEventMatchesEndpoint(event, assertion.endpointId),
   );
 
   if (matches.length === 0) {
@@ -82,7 +92,7 @@ export function evaluateHttpNotCalled(
 ): AssertionResult {
   const match = httpEvents.find(
     (event) =>
-      event.endpointId === assertion.endpointId &&
+      httpEventMatchesEndpoint(event, assertion.endpointId) &&
       httpEventMatchesCriteria(event, assertion),
   );
 

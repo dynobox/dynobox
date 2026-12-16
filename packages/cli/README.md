@@ -17,7 +17,7 @@ behavior, and evaluates assertions against what actually happened.
 npm install -g dynobox
 ```
 
-Dynobox requires Node.js 22 or later. The selected harness executable must
+Dynobox requires Node.js 22.12.0 or later. The selected harness executable must
 already be installed, authenticated, and available on `PATH`: `claude`,
 `codex`, `opencode`, `pi`, `cursor-agent`, or `agy` 1.1.14 or newer.
 

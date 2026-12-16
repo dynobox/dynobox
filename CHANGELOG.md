@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g. `dynobox@0.0.3`).
 
 ## [Unreleased]
+### `dynobox` (CLI)
+
+- Fix `http.called` and `http.notCalled` inside `anyOf`, including scenarios
+  that reference HTTP endpoints only in those branches.
+- Check every named endpoint that shares a request's method and URL, so
+  declaration order no longer affects HTTP assertions.
+- Show whether an HTTP assertion failed because of a missing request, a
+  different route, an unexpected status, or a request body mismatch.
+- Require Node.js 22.12.0 or later for the CLI.
 
 ---
 

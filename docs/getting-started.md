@@ -8,7 +8,7 @@ while completing the task.
 
 ## Prerequisites
 
-- Node.js 22 or newer.
+- Node.js 22.12.0 or newer.
 - At least one supported local harness:
   - `claude` for Claude Code.
   - `codex` for OpenAI Codex.

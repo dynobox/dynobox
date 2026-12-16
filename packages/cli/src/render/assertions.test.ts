@@ -2,7 +2,13 @@ import {mkdtempSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-import type {LocalRunnerJob, LocalRunnerResult} from '@dynobox/runner-local';
+import {evaluateAssertions} from '@dynobox/evaluators';
+import type {
+  HttpEvent,
+  LocalRunnerJob,
+  LocalRunnerResult,
+} from '@dynobox/runner-local';
+import type {IrAssertion} from '@dynobox/sdk/ir';
 import {describe, expect, it} from 'vitest';
 
 import {assertionByIdForJobs} from '../jobs.js';
@@ -813,6 +819,168 @@ describe('renderAssertionDetails', () => {
     );
     expect(output).toContain(
       'observed  2 web_fetch tool calls observed, none with status "failure" (observed statuses: success, failure)',
+    );
+  });
+});
+
+describe('HTTP failure details', () => {
+  const request: HttpEvent = {
+    endpointId: 'endpoint.test.update',
+    method: 'PUT',
+    url: 'https://user:secret@example.test/update?token=secret#secret',
+    host: 'example.test',
+    timestamp: '2026-05-22T00:00:00.000Z',
+    status: 200,
+    requestBody: '{"plan":"secret"}',
+  };
+  const update = {
+    type: 'http.called',
+    endpointId: 'endpoint.test.update',
+    status: 200,
+    json: {plan: 'pro'},
+  } as const;
+
+  function render(
+    httpEvents: HttpEvent[],
+    assertion: IrAssertion = {id: 'a', ...update},
+    evaluatedEvents = httpEvents,
+  ) {
+    const assertionResults = evaluateAssertions({
+      assertions: [assertion],
+      toolEvents: [],
+      httpEvents: evaluatedEvents,
+    });
+    const output = renderAssertionDetails(
+      {assertionResults, httpEvents} as unknown as LocalRunnerResult,
+      new Map([[assertion.id, assertion]]),
+      createRenderContext({usePlainSymbols: true}, {}),
+    );
+    expect(output).not.toContain('secret');
+    return output;
+  }
+
+  it('distinguishes no traffic from a different method or URL', () => {
+    expect(render([])).toContain('no HTTP requests observed');
+    const other = {
+      ...request,
+      endpointId: null,
+      method: 'POST',
+      url: 'https://example.test/update',
+      status: 404,
+    };
+    const output = render([other, other]);
+    expect(output).toContain('no request matched this endpoint');
+    expect(
+      output.match(/POST https:\/\/example.test\/update -> 404/g),
+    ).toHaveLength(1);
+  });
+
+  it('marks query strings without printing their keys or values', () => {
+    const output = render([{...request, endpointId: null}]);
+    expect(output).toContain(
+      'PUT https://example.test/update (with query) -> 200',
+    );
+    expect(output).not.toContain('token');
+
+    const bareQuery = render([
+      {
+        ...request,
+        endpointId: null,
+        url: 'https://example.test/update?#secret',
+      },
+    ]);
+    expect(bareQuery).toContain(
+      'PUT https://example.test/update (with query) -> 200',
+    );
+
+    const fragmentOnly = render([
+      {
+        ...request,
+        endpointId: null,
+        url: 'https://example.test/update#?secret',
+      },
+    ]);
+    expect(fragmentOnly).toContain('PUT https://example.test/update -> 200');
+    expect(fragmentOnly).not.toContain('(with query)');
+  });
+
+  it('does not print an invalid or non-HTTP request URL', () => {
+    for (const url of [
+      'invalid secret',
+      'blob:https://user:secret@example.test/id',
+      'data:text/plain,secret',
+    ]) {
+      const output = render([{...request, endpointId: null, url}]);
+      expect(output).toContain('PUT (unknown URL) -> 200');
+    }
+  });
+
+  it('keeps the evaluator message when no request body matcher was specified', () => {
+    // A later event in the report must not change the reason for failure.
+    const output = render(
+      [request],
+      {
+        id: 'a',
+        type: 'http.called',
+        endpointId: update.endpointId,
+      },
+      [],
+    );
+    expect(output).toContain('but observed none');
+    expect(output).not.toContain('request body did not match');
+  });
+
+  it('limits the list of other routes to three distinct examples', () => {
+    const output = render(
+      ['a', 'b', 'c', 'd'].map((path) => ({
+        ...request,
+        endpointId: null,
+        url: 'https://example.test/' + path,
+      })),
+    );
+    expect(output).toContain('(+1 more)');
+    expect(output).not.toContain('example.test/d');
+  });
+
+  it('reports a body mismatch for another endpoint on the same route', () => {
+    const output = render([
+      {
+        ...request,
+        endpointId: 'endpoint.test.save',
+        additionalEndpointIds: [update.endpointId],
+      },
+    ]);
+    expect(output).toContain(
+      '1 request with status 200, request body did not match',
+    );
+  });
+
+  it('reports status mismatches before body mismatches', () => {
+    const output = render([
+      {...request, status: 401},
+      {...request, status: 409},
+    ]);
+    expect(output).toContain('expected status 200, received 401, 409');
+    expect(output).not.toContain('request body did not match');
+    expect(render([{...request, status: 401}, request])).toContain(
+      '1 request with status 200, request body did not match',
+    );
+  });
+
+  it('explains failed positive and negative branches without exposing request data', () => {
+    const output = render([request], {
+      id: 'a',
+      type: 'anyOf',
+      steps: [
+        update,
+        {type: 'http.notCalled', endpointId: request.endpointId!},
+      ],
+    });
+    expect(output).toContain(
+      '#1 "1 request with status 200, request body did not match"',
+    );
+    expect(output).toContain(
+      '#2 "matching request: PUT https://example.test/update (with query) -> 200"',
     );
   });
 });
