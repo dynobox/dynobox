@@ -124,5 +124,13 @@ function prefixAssertion(assertion: IrAssertion, prefix: string): IrAssertion {
   if (prefixed.type === 'http.called' || prefixed.type === 'http.notCalled') {
     return {...prefixed, endpointId: `${prefix}::${prefixed.endpointId}`};
   }
+  if (prefixed.type === 'anyOf') {
+    // Branches have no assertion IDs, but refer to the same file's endpoints.
+    prefixed.steps = prefixed.steps.map((step) =>
+      'endpointId' in step
+        ? {...step, endpointId: `${prefix}::${step.endpointId}`}
+        : step,
+    );
+  }
   return prefixed;
 }

@@ -8,7 +8,7 @@
   <a href="https://www.npmjs.com/package/dynobox"><img src="https://img.shields.io/npm/v/dynobox.svg" alt="npm version"></a>
   <a href="https://github.com/dynobox/dynobox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dynobox/dynobox/ci.yml?branch=main&label=CI&logo=github" alt="CI status"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/dynobox/dynobox.svg" alt="Apache-2.0 license"></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22-339933?logo=node.js&logoColor=white" alt="Node.js 22 or later"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/node-%3E%3D22.12.0-339933?logo=node.js&logoColor=white" alt="Node.js 22.12.0 or later"></a>
 </p>
 
 ## Deterministic agent verification.
@@ -45,7 +45,7 @@ capture evidence, assert on tools, commands, files, and answers.
 
 ## Requirements
 
-Node.js 22+ and at least one supported harness installed, authenticated, and
+Node.js 22.12.0+ and at least one supported harness installed, authenticated, and
 available on `PATH`: Claude Code (`claude`), Codex (`codex`), OpenCode 2.x
 (`opencode`), Pi (`pi`), Cursor CLI (`cursor-agent`), or Google Antigravity CLI
 1.1.14+ (`agy`).

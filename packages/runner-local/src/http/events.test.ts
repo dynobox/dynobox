@@ -60,6 +60,28 @@ describe('HTTP event helpers', () => {
     ).toBe(true);
   });
 
+  it('captures both HTTP branches when only anyOf references the endpoints', () => {
+    const nested: IrScenario = {
+      ...scenario,
+      assertions: [
+        {
+          id: 'assertion.http.0',
+          type: 'anyOf',
+          steps: [
+            {type: 'http.called', endpointId: 'endpoint.http.getUser'},
+            {type: 'http.notCalled', endpointId: 'endpoint.http.deleteUser'},
+          ],
+        },
+      ],
+    };
+
+    expect(scenarioNeedsHttpCapture(nested)).toBe(true);
+    expect(buildHttpRoutes(nested).map((route) => route.endpointId)).toEqual([
+      'endpoint.http.getUser',
+      'endpoint.http.deleteUser',
+    ]);
+  });
+
   it('builds routes only for asserted endpoints', () => {
     expect(buildHttpRoutes(scenario)).toEqual([
       {

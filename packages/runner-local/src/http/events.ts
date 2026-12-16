@@ -8,24 +8,26 @@ export type HttpRoute = {
   host: string;
 };
 
+function assertedHttpEndpoints(scenario: IrScenario): Set<string> {
+  const ids = new Set<string>();
+  for (const assertion of scenario.assertions) {
+    const steps = assertion.type === 'anyOf' ? assertion.steps : [assertion];
+    for (const step of steps) {
+      if ('endpointId' in step) ids.add(step.endpointId);
+    }
+  }
+  return ids;
+}
+
 export function scenarioNeedsHttpCapture(scenario: IrScenario): boolean {
   return (
     Object.keys(scenario.httpMocks ?? {}).length > 0 ||
-    scenario.assertions.some(
-      (assertion) =>
-        assertion.type === 'http.called' || assertion.type === 'http.notCalled',
-    )
+    assertedHttpEndpoints(scenario).size > 0
   );
 }
 
 export function buildHttpRoutes(scenario: IrScenario): HttpRoute[] {
-  const assertedEndpointIds = new Set(
-    scenario.assertions.flatMap((assertion) =>
-      assertion.type === 'http.called' || assertion.type === 'http.notCalled'
-        ? [assertion.endpointId]
-        : [],
-    ),
-  );
+  const assertedEndpointIds = assertedHttpEndpoints(scenario);
 
   return scenario.endpoints
     .filter((endpoint) => assertedEndpointIds.has(endpoint.id))

@@ -234,7 +234,11 @@ function describeObservedFailure(
     if (matchedBranch !== undefined) return `matched branch #${matchedBranch}`;
     const branchResults = anyOfBranchResults(evidence);
     if (branchResults !== undefined) {
-      return formatAnyOfFailure(branchResults);
+      return formatAnyOfFailure(
+        branchResults,
+        assertion.steps,
+        result.httpEvents,
+      );
     }
   }
 
@@ -252,25 +256,13 @@ function describeObservedFailure(
       : fallback;
   }
 
-  if (assertion.type === 'http.called') {
-    const matches = result.httpEvents.filter(
-      (event) => event.endpointId === assertion.endpointId,
+  if (assertion.type === 'http.called' || assertion.type === 'http.notCalled') {
+    return describeHttpFailure(
+      assertion,
+      result.httpEvents,
+      assertionResultEvidence(result.assertionResults, assertion.id),
+      fallback,
     );
-    if (matches.length === 0) return 'no matching HTTP requests observed';
-    if (assertion.json !== undefined || assertion.bodyIncludes !== undefined) {
-      return fallback;
-    }
-    if (assertion.status === undefined) return fallback;
-    return `matching endpoint statuses: ${[
-      ...new Set(matches.map((event) => event.status ?? 'unknown')),
-    ].join(', ')}`;
-  }
-
-  if (assertion.type === 'http.notCalled') {
-    const evidence = httpEventEvidence(result, assertion.id);
-    return evidence === undefined
-      ? fallback
-      : `matching request: ${formatHttpEvent(evidence)}`;
   }
 
   if (assertion.type === 'artifact.exists') {
@@ -329,14 +321,82 @@ function formatCommandCalledFailure(observedCount: number): string {
   return `0/${observedCount} observed command segments matched`;
 }
 
+// Show that a query affected URL matching without exposing credentials or parameters.
+function describeRoute(value: string): string {
+  const url = URL.parse(value);
+  if (url === null) return '(unknown URL)';
+  return `${url.origin}${url.pathname}${url.search ? ' (with query)' : ''}`;
+}
+
+function describeRequest(event: HttpEvent): string {
+  return formatHttpEvent({...event, url: describeRoute(event.url)});
+}
+
+function describeHttpFailure(
+  assertion: Extract<IrAssertion, {type: 'http.called' | 'http.notCalled'}>,
+  events: readonly HttpEvent[],
+  evidence: unknown,
+  fallback: string,
+): string {
+  if (assertion.type === 'http.notCalled') {
+    return isHttpEvent(evidence)
+      ? `matching request: ${describeRequest(evidence)}`
+      : fallback;
+  }
+
+  if (events.length === 0) return 'no HTTP requests observed';
+  const matches = events.filter(
+    (event) => event.endpointId === assertion.endpointId,
+  );
+  if (matches.length === 0) {
+    const others = [...new Set(events.map(describeRequest))];
+    const more = others.length > 3 ? ` (+${others.length - 3} more)` : '';
+    return `no request matched this endpoint. Observed ${others.slice(0, 3).join(', ')}${more}`;
+  }
+
+  const statusMatches = matches.filter(
+    (event) =>
+      assertion.status === undefined || event.status === assertion.status,
+  );
+  if (statusMatches.length === 0) {
+    const statuses = new Set(
+      matches.map((event) => event.status ?? 'no recorded status'),
+    );
+    return `expected status ${assertion.status}, received ${[...statuses].join(', ')}`;
+  }
+
+  if (assertion.json === undefined && assertion.bodyIncludes === undefined) {
+    return fallback;
+  }
+  const status =
+    assertion.status === undefined ? '' : ` with status ${assertion.status}`;
+  return `${formatCount(statusMatches.length, 'request')}${status}, request body did not match`;
+}
+
 function formatAnyOfFailure(
   branchResults: readonly {
     message: string;
     type?: string;
     evidence?: unknown;
   }[],
+  steps: Extract<IrAssertion, {type: 'anyOf'}>['steps'],
+  events: readonly HttpEvent[],
 ): string {
   const summaries = branchResults.map((branch, index) => {
+    const step = steps[index];
+    const assertion = step && assertionBranchWithId(step);
+    if (
+      assertion?.type === 'http.called' ||
+      assertion?.type === 'http.notCalled'
+    ) {
+      const reason = describeHttpFailure(
+        assertion,
+        events,
+        branch.evidence,
+        branch.message,
+      );
+      return `#${index + 1} ${formatTextExcerpt(reason, 160)}`;
+    }
     const verifyDetail =
       branch.type === 'verify.command' && isVerifyCommandResult(branch.evidence)
         ? formatVerifyCommandResult(branch.evidence, formatTextExcerpt)
@@ -478,17 +538,6 @@ function observedCommandArrayEvidence(
   return Array.isArray(evidence) && evidence.every(isObservedCommand)
     ? evidence
     : undefined;
-}
-
-function httpEventEvidence(
-  result: LocalRunnerResult,
-  assertionId: string,
-): HttpEvent | undefined {
-  const evidence = assertionResultEvidence(
-    result.assertionResults,
-    assertionId,
-  );
-  return isHttpEvent(evidence) ? evidence : undefined;
 }
 
 function isSequenceEvidence(value: unknown): value is SequenceEvidence {
