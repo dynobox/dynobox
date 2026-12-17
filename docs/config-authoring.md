@@ -756,25 +756,14 @@ Configuration rules:
 - A handler that throws or returns an invalid response sends the client a 500
   and fails the job.
 
-When a scenario declares `httpMocks`, verification commands use a new proxy
-address with the same handlers and working directory as the agent. Dynobox
-closes the agent's proxy before running verification, so background processes
-that kept the agent's proxy settings cannot send requests to the verification
-mock. Handler state persists across phases. For example, an agent can create
-a contact and a verification command can retrieve it.
+HTTP mocks stay active during verification commands and share the same handler
+state (for example, an agent can create a contact and a verification command
+can read it). Only agent requests count toward `http.called` and
+`http.notCalled`, and a mock handler error during verification still fails the
+job.
 
-If a mocked request is still uploading or its handler is still running when
-the harness exits, the job fails and verification commands are skipped.
-
-Only agent requests count toward `http.called` and `http.notCalled`. If only
-`verify.succeeds('node --test')` calls the API, the command can pass while
-`http.called` fails. The local runner keeps those requests in
-`verificationHttpEvents`, separate from the agent's `httpEvents`. A handler
-error during verification fails the job even if the command exits with zero.
-
-Both phases require a client that honors the proxy settings above. To catch
-a client that bypasses the proxy, assert that the agent called the expected
-endpoint.
+Mocks only see clients that honor the proxy settings above; to catch a client
+that bypasses the proxy, assert that the agent called the expected endpoint.
 
 ## Path Helpers
 
