@@ -1,4 +1,5 @@
 import {validateHeaderName, validateHeaderValue} from 'node:http';
+import {setImmediate} from 'node:timers/promises';
 
 import type {HttpEvent} from '@dynobox/evaluators';
 import type {IrScenario} from '@dynobox/sdk/ir';
@@ -21,14 +22,23 @@ import {
 } from './events.js';
 
 export type HttpCapture = {
-  env: Record<string, string>;
+  /** The current listener's environment changes on successful handoff. */
+  readonly env: Record<string, string>;
   events: readonly HttpEvent[];
+  verificationEvents: readonly HttpEvent[];
+  beginVerification(): Promise<void>;
   /** Handler errors, invalid responses, and unfinished mocks fail the job. */
   failures: readonly string[];
+  verificationFailures: readonly string[];
   stop(): Promise<void>;
 };
 
 type HttpMockConfig = NonNullable<IrScenario['httpMocks']>[string];
+
+type PhaseLog = {
+  events: HttpEvent[];
+  failures: string[];
+};
 
 export async function startHttpCapture(
   scenario: IrScenario,
@@ -38,11 +48,75 @@ export async function startHttpCapture(
 
   const routes = buildHttpRoutes(scenario);
   const mocks = Object.entries(scenario.httpMocks ?? {});
-  const interceptedHosts = new Set([
-    ...uniqueHosts(routes),
-    ...mocks.map(([hostname]) => hostname),
-  ]);
   const ca = await ensureDynoboxCA();
+  const harness: PhaseLog = {events: [], failures: []};
+  const verification: PhaseLog = {events: [], failures: []};
+  const config = {routes, mocks, ca, workDir};
+  let active = await startListener(config, harness, 'the harness');
+  let handoff: Promise<void> | undefined;
+  let stopping: Promise<void> | undefined;
+
+  async function beginVerification() {
+    await active.seal();
+    if (harness.failures.length > 0 || stopping) return;
+
+    // Bind before releasing the old port so a worker with the harness env
+    // cannot reach verification, even if the OS immediately recycles ports.
+    const previous = active;
+    try {
+      active = await startListener(config, verification, 'verification');
+    } catch (error) {
+      harness.failures.push(
+        `Could not start HTTP verification proxy: ${errorMessage(error)}`,
+      );
+      return;
+    }
+    await previous.stop();
+  }
+
+  async function stop() {
+    try {
+      if (handoff) await handoff;
+    } finally {
+      await active.stop();
+    }
+  }
+
+  return {
+    get env() {
+      return active.env;
+    },
+    events: harness.events,
+    failures: harness.failures,
+    verificationEvents: verification.events,
+    verificationFailures: verification.failures,
+    beginVerification() {
+      if (stopping) return Promise.resolve();
+      return (handoff ??= beginVerification());
+    },
+    stop() {
+      return (stopping ??= stop());
+    },
+  };
+}
+
+async function startListener(
+  {
+    routes,
+    mocks,
+    ca,
+    workDir,
+  }: {
+    routes: readonly HttpRoute[];
+    mocks: [string, HttpMockConfig][];
+    ca: DynoboxCA;
+    workDir: string;
+  },
+  {events, failures}: PhaseLog,
+  label: 'the harness' | 'verification',
+) {
+  const mockedHosts = new Set(mocks.map(([hostname]) => hostname));
+  const interceptedHosts = new Set([...uniqueHosts(routes), ...mockedHosts]);
   const server = getLocal({
     https: {
       certPath: ca.certPath,
@@ -50,70 +124,102 @@ export async function startHttpCapture(
       tlsInterceptOnly: [...interceptedHosts].map((hostname) => ({hostname})),
     },
   });
-  const events: HttpEvent[] = [];
-  const failures: string[] = [];
   const byRequestId = new Map<string, HttpEvent>();
   const pendingBodyReads = new Set<Promise<void>>();
   const pendingMocks = new Map<string, string>();
-  let stopPromise: Promise<void> | undefined;
+  const activeCallbacks = new Set<string>();
+  let state: 'open' | 'draining' | 'sealed' = 'open';
 
-  // Avoid well-known development ports that unrelated clients may poll.
-  await server.start(0);
-  const mockedHosts = new Set(mocks.map(([hostname]) => hostname));
   await subscribeToEvents(
     server,
     routes,
     mockedHosts,
-    events,
+    (id, event) => {
+      if (state === 'sealed') return false;
+      events.push(event);
+      // A mock is pending from the headers onward, including a partial upload.
+      if (event.mocked) {
+        const url = new URL(event.url);
+        pendingMocks.set(
+          id,
+          `HTTP mock for ${event.host} failed on ${event.method} ${url.origin}${url.pathname}`,
+        );
+      }
+      return true;
+    },
+    (id) => {
+      // An aborted upload can be discarded until its handler starts.
+      if (!activeCallbacks.has(id)) pendingMocks.delete(id);
+    },
     byRequestId,
     pendingBodyReads,
   );
   // Every request to a mocked host goes to its mock, never to the real host.
-  // `always()`: by default mockttp prefers an unused rule after the first
-  // match, which would send later requests to the pass-through.
+  // `always()`: otherwise mockttp prefers an unused rule after the first match.
   for (const [hostname, mock] of mocks) {
     await server
       .forAnyRequest()
       .forHostname(hostname)
       .always()
       .thenCallback(async (request) => {
-        if (stopPromise !== undefined)
-          return {statusCode: 500, body: 'HTTP mock capture has stopped.'};
-        const url = new URL(request.url);
-        const description = `HTTP mock for ${hostname} failed on ${request.method} ${url.origin}${url.pathname}`;
-        pendingMocks.set(request.id, description);
+        activeCallbacks.add(request.id);
         try {
-          return await mockResponse(mock, request, workDir);
-        } catch (error) {
-          const message = `${description}: ${errorMessage(error)}`;
-          // stop() already records unfinished callbacks. Their eventual
-          // rejection must not change the finalized evidence.
-          if (pendingMocks.has(request.id)) failures.push(message);
-          return {statusCode: 500, body: message};
+          // Mockttp queues request-initiated asynchronously. A small body can
+          // reach this callback before the queued notification runs.
+          if (!pendingMocks.has(request.id)) await setImmediate();
+          const description = pendingMocks.get(request.id);
+          if (state !== 'open' || description === undefined) {
+            return {statusCode: 500, body: 'HTTP mock phase has ended.'};
+          }
+          try {
+            const event = byRequestId.get(request.id);
+            const asserted = event !== undefined && event.endpointId !== null;
+            const body =
+              'handler' in mock || asserted
+                ? await request.body.getText()
+                : undefined;
+            if (state !== 'open') {
+              return {statusCode: 500, body: 'HTTP mock phase has ended.'};
+            }
+            if (asserted && body) event.requestBody = body;
+            return await mockResponse(mock, request, workDir, body ?? '');
+          } catch (error) {
+            const message = `${description}: ${errorMessage(error)}`;
+            if (state === 'open') failures.push(message);
+            return {statusCode: 500, body: message};
+          }
         } finally {
-          pendingMocks.delete(request.id);
+          // A handler settling during cleanup was pending at handoff.
+          if (state === 'open') pendingMocks.delete(request.id);
+          activeCallbacks.delete(request.id);
         }
       });
   }
   await server.forAnyRequest().thenPassThrough();
+  await server.start(0);
 
-  const proxyUrl = `http://127.0.0.1:${server.port}`;
-  return {
-    env: buildProxyEnv(proxyUrl, ca),
-    events,
-    failures,
-    stop: () => {
-      if (stopPromise !== undefined) return stopPromise;
-      for (const description of pendingMocks.values()) {
-        failures.push(
-          `${description}: did not complete before the harness finished.`,
-        );
-      }
-      pendingMocks.clear();
-      stopPromise = Promise.allSettled([...pendingBodyReads]).then(() =>
-        server.stop(),
+  async function seal() {
+    if (state === 'sealed') return;
+    // Block new handlers while draining queued request notifications.
+    state = 'draining';
+    await setImmediate();
+    for (const description of pendingMocks.values()) {
+      failures.push(
+        `${description}: did not complete before ${label} finished.`,
       );
-      return stopPromise;
+    }
+    pendingMocks.clear();
+    byRequestId.clear();
+    state = 'sealed';
+    await Promise.allSettled([...pendingBodyReads]);
+  }
+
+  return {
+    env: buildProxyEnv(`http://127.0.0.1:${server.port}`, ca),
+    seal,
+    async stop() {
+      await seal();
+      await server.stop();
     },
   };
 }
@@ -122,6 +228,7 @@ async function mockResponse(
   mock: HttpMockConfig,
   request: CompletedRequest,
   workDir: string,
+  requestBody: string,
 ): Promise<requestSteps.CallbackResponseMessageResult> {
   const authored =
     'response' in mock
@@ -131,7 +238,7 @@ async function mockResponse(
           url: request.url,
           path: new URL(request.url).pathname,
           headers: request.headers,
-          body: (await request.body.getText()) ?? '',
+          body: requestBody,
           workDir,
         });
   const parsed = httpMockResponseSchema.safeParse(authored);
@@ -168,32 +275,42 @@ async function subscribeToEvents(
   server: Mockttp,
   routes: readonly HttpRoute[],
   mockedHosts: ReadonlySet<string>,
-  events: HttpEvent[],
+  recordEvent: (id: string, event: HttpEvent) => boolean,
+  onAbort: (id: string) => void,
   byRequestId: Map<string, HttpEvent>,
   pendingBodyReads: Set<Promise<void>>,
 ): Promise<void> {
   await server.on('request-initiated', (request) => {
     const event = eventFromRequest(routes, mockedHosts, request);
-    events.push(event);
+    if (!recordEvent(request.id, event)) return;
     byRequestId.set(request.id, event);
   });
 
-  await server.on('request', (request) => {
-    const event = byRequestId.get(request.id);
-    if (event === undefined || event.endpointId === null) return;
-    const read = request.body
-      .getText()
-      .then((text) => {
-        if (text !== undefined && text.length > 0) {
-          event.requestBody = text;
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        pendingBodyReads.delete(read);
-      });
-    pendingBodyReads.add(read);
+  await server.on('abort', (request) => {
+    onAbort(request.id);
   });
+
+  // Mock callbacks already receive complete bodies. Subscribing again makes
+  // Mockttp buffer every upload and print a stack trace on client abort.
+  if (routes.some((route) => !mockedHosts.has(new URL(route.url).hostname))) {
+    await server.on('request', (request) => {
+      const event = byRequestId.get(request.id);
+      if (event === undefined || event.mocked || event.endpointId === null)
+        return;
+      const read = request.body
+        .getText()
+        .then((text) => {
+          if (text !== undefined && text.length > 0) {
+            event.requestBody = text;
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          pendingBodyReads.delete(read);
+        });
+      pendingBodyReads.add(read);
+    });
+  }
 
   await server.on('response-initiated', (response) => {
     const event = byRequestId.get(response.id);

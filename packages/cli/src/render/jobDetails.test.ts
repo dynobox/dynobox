@@ -39,6 +39,31 @@ function resultWithHttpEvent(status?: number): LocalRunnerResult {
 }
 
 describe('renderHttpMockDetails', () => {
+  it('shows verification mock responses separately only in debug mode', () => {
+    const result = resultWithHttpEvent(200);
+    result.verificationHttpEvents = [
+      {
+        ...result.httpEvents[0]!,
+        url: 'https://api.example.test/check?token=secret',
+        status: 400,
+        requestBody: 'secret',
+      },
+      {...result.httpEvents[0]!, url: 'https://unmocked.test/', mocked: false},
+    ];
+    const debug = renderHttpMockDetails(
+      result,
+      createRenderContext({mode: 'debug'}),
+    );
+    expect(debug).toContain('http mock: GET api.example.test/v1/ingest/');
+    expect(debug).toContain(
+      'verify http mock: GET api.example.test/check -> 400',
+    );
+    expect(debug).not.toMatch(/secret|unmocked/);
+    expect(
+      renderHttpMockDetails(result, createRenderContext({mode: 'verbose'})),
+    ).not.toContain('/check');
+  });
+
   it.each([200, 404, undefined])(
     'keeps status %s visible when truncating a long path',
     (status) => {

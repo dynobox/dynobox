@@ -166,7 +166,10 @@ export type LocalRunnerResult = {
   setupResult: SetupResult;
   harnessOutput?: HarnessRunOutput;
   harnessResult?: HarnessResult;
+  /** Harness requests used by HTTP assertions and reports. */
   httpEvents: readonly HttpEvent[];
+  /** Separate local request log when verification uses the scenario's HTTP mocks. */
+  verificationHttpEvents?: readonly HttpEvent[];
   /** Completed mock calls captured before post-harness verification. */
   harnessCliMockCallCount: number;
   /** Complete ordered mock call log, including post-harness verification. */

@@ -64,6 +64,9 @@ export function buildResult(
       ? {}
       : {harnessResult: result.harnessResult}),
     httpEvents: result.httpEvents ?? [],
+    ...(result.verificationHttpEvents === undefined
+      ? {}
+      : {verificationHttpEvents: result.verificationHttpEvents}),
     harnessCliMockCallCount:
       result.harnessCliMockCallCount ?? result.cliMockCalls?.length ?? 0,
     cliMockCalls: result.cliMockCalls ?? [],

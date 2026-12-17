@@ -756,10 +756,14 @@ Configuration rules:
 - A handler that throws or returns an invalid response sends the client a 500
   and fails the job.
 
-Requests to mocked hosts are recorded like other HTTP events, so `http.called`
-and `http.notCalled` work against them. Mocks only see clients that honor the
-proxy settings above; to catch a client that bypasses the proxy, assert that an
-endpoint you expect was called.
+HTTP mocks stay active during verification commands and share the same handler
+state (for example, an agent can create a contact and a verification command
+can read it). Only agent requests count toward `http.called` and
+`http.notCalled`, and a mock handler error during verification still fails the
+job.
+
+Mocks only see clients that honor the proxy settings above; to catch a client
+that bypasses the proxy, assert that the agent called the expected endpoint.
 
 ## Path Helpers
 

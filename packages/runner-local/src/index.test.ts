@@ -50,6 +50,9 @@ function fakeHttpCapture(failureOnStop?: string): string[] {
   const capture: HttpCapture = {
     env: {},
     events: [],
+    verificationEvents: [],
+    verificationFailures: [],
+    beginVerification: async () => {},
     failures,
     stop: async () => {
       if (!stopped && failureOnStop !== undefined) failures.push(failureOnStop);
@@ -1887,6 +1890,214 @@ describe('runJob', () => {
     } finally {
       await upstream.close();
     }
+  });
+
+  it.each([
+    'timeout',
+    'nonzero exit',
+    'extraction error',
+    'mock failure',
+    'unfinished upload',
+  ])(
+    'stops HTTP capture before reporting a harness %s and skips verification',
+    async (failure) => {
+      const harness = new RecordingHarness({
+        stdout: '',
+        stderr: '',
+        durationMs: 1,
+        exitCode: failure === 'nonzero exit' ? 1 : 0,
+        timedOut: failure === 'timeout',
+      });
+      if (failure === 'extraction error') {
+        vi.spyOn(harness, 'extractResult').mockImplementation(() => {
+          throw new Error('malformed output');
+        });
+      }
+      const stop = vi.fn(async () => {});
+      const failures = failure === 'mock failure' ? ['mock failed'] : [];
+      const beginVerification = vi.fn(async () => {
+        if (failure === 'unfinished upload') failures.push(PENDING_HTTP_MOCK);
+      });
+      vi.mocked(startHttpCapture).mockResolvedValueOnce({
+        env: {},
+        events: [],
+        verificationEvents: [],
+        failures,
+        verificationFailures: [],
+        stop,
+        beginVerification,
+      });
+      const result = await runJob(
+        createJob({
+          httpMocks: {'api.example.test': {response: {status: 200}}},
+          assertions: [
+            {
+              id: 'check',
+              type: 'verify.command',
+              command: 'exit 0',
+              exitCode: 0,
+            },
+          ],
+        }),
+        {
+          scratchRoot: createScratchRoot(),
+          harnesses: [harness],
+          onProgress(event) {
+            if (event.type === 'harness.completed')
+              expect(stop).toHaveBeenCalled();
+          },
+        },
+      );
+
+      expect(result.status).toBe('harness_failed');
+      if (failure === 'unfinished upload') {
+        expect(beginVerification).toHaveBeenCalledOnce();
+        expect(result.diagnostics).toEqual([PENDING_HTTP_MOCK]);
+      } else {
+        expect(beginVerification).not.toHaveBeenCalled();
+      }
+      expect(result.assertionResults).toEqual([]);
+      expect(result.verificationHttpEvents).toBeUndefined();
+    },
+  );
+
+  it('denies a background harness worker access to verification mocks', async () => {
+    const url = 'http://api.example.test/upload';
+    const handler = vi.fn(() => ({status: 200}));
+    // Keep the original proxy environment and send only after verify starts.
+    const waitForFile = (path: string) =>
+      `i=0; while [ ! -s ${path} ]; do i=$((i + 1)); [ "$i" -lt 150 ] || exit 1; sleep 0.02; done`;
+    const harness = new CommandHarness(`(
+      ${waitForFile('verifying')};
+      curl -fsS --max-time 2 -d forbidden ${url};
+      echo $? > worker-exit;
+    ) </dev/null >/dev/null 2>&1 &`);
+    const result = await runJob(
+      createJob({
+        httpMocks: {'api.example.test': {handler}},
+        endpoints: [{id: 'upload', key: 'upload', method: 'POST', url}],
+        assertions: [
+          {id: 'forbidden', type: 'http.notCalled', endpointId: 'upload'},
+          {
+            id: 'check',
+            type: 'verify.command',
+            command: `echo start > verifying; ${waitForFile('worker-exit')}; test "$(cat worker-exit)" != 0`,
+            exitCode: 0,
+          },
+        ],
+      }),
+      {scratchRoot: createScratchRoot(), harnesses: [harness]},
+    );
+
+    expect(result.status).toBe('passed');
+    expect(handler).not.toHaveBeenCalled();
+    expect(result.httpEvents).toEqual([]);
+    expect(result.verificationHttpEvents).toEqual([]);
+  });
+
+  it('shares HTTP mocks with verify but keeps verification requests out of assertions', async () => {
+    const url = 'https://api.example.test/contact';
+    const endpointId = 'endpoint.contact';
+    const calls: string[] = [];
+    const result = await runJob(
+      createJob({
+        httpMocks: {
+          'api.example.test': {
+            handler: ({body}) => {
+              calls.push(body);
+              return {status: 200, body: calls.join(',')};
+            },
+          },
+        },
+        endpoints: [{id: endpointId, key: 'contact', method: 'POST', url}],
+        assertions: [
+          {id: 'agent', type: 'http.called', endpointId, bodyIncludes: 'agent'},
+          {
+            id: 'forbidden',
+            type: 'http.notCalled',
+            endpointId,
+            bodyIncludes: 'verify',
+          },
+          {
+            id: 'missing',
+            type: 'http.called',
+            endpointId,
+            bodyIncludes: 'verify',
+          },
+          {
+            id: 'check',
+            type: 'anyOf',
+            steps: [
+              {type: 'http.called', endpointId, bodyIncludes: 'verify'},
+              {
+                type: 'verify.command',
+                command: `curl -fsS --max-time 5 -d verify ${url}`,
+                stdout: {equals: 'agent,verify'},
+                exitCode: 0,
+              },
+            ],
+          },
+        ],
+      }),
+      {
+        scratchRoot: createScratchRoot(),
+        harnesses: [
+          new CommandHarness(`curl -fsS --max-time 5 -d agent ${url}`),
+        ],
+      },
+    );
+
+    expect(calls).toEqual(['agent', 'verify']);
+    expect(result.assertionResults.map((r) => r.passed)).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ]);
+    expect(result.httpEvents.map((e) => e.requestBody)).toEqual(['agent']);
+    expect(result.verificationHttpEvents?.map((e) => e.requestBody)).toEqual([
+      'verify',
+    ]);
+  });
+
+  it('fails verification when a mock throws even if the command accepts HTTP 500', async () => {
+    const progress: RunJobProgressEvent[] = [];
+    const result = await runJob(
+      createJob({
+        httpMocks: {
+          'api.example.test': {
+            handler: () => {
+              throw new Error('verification handler failed');
+            },
+          },
+        },
+        assertions: [
+          {
+            id: 'check',
+            type: 'verify.command',
+            command: 'curl -sS --max-time 5 https://api.example.test/check',
+            exitCode: 0,
+          },
+        ],
+      }),
+      {
+        scratchRoot: createScratchRoot(),
+        harnesses: [new RecordingHarness()],
+        onProgress: (event) => progress.push(event),
+      },
+    );
+
+    expect(result.assertionResults[0]?.passed).toBe(true);
+    expect(result.status).toBe('assertion_failed');
+    expect(result.verificationFailed).toBe(true);
+    expect(result.diagnostics).toEqual([
+      expect.stringContaining('verification handler failed'),
+    ]);
+    expect(result.httpEvents).toEqual([]);
+    expect(progress.at(-1)).toMatchObject({
+      type: 'assertions.completed',
+      verificationFailed: true,
+    });
   });
 
   it('short-circuits setup failures before invoking the harness', async () => {
