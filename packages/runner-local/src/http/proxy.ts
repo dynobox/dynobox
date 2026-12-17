@@ -100,6 +100,14 @@ export async function startHttpCapture(
   };
 }
 
+/**
+ * Starts a local `mockttp` proxy listener for a single phase and returns its
+ * environment variables along with `seal` and `stop` lifecycle handles.
+ *
+ * @param config - Listener configuration (`routes`, `mocks`, `ca`, and `workDir`).
+ * @param phaseLog - Phase-scoped `events` and `failures` arrays to populate.
+ * @param label - Phase name used in unfinished-mock failure messages.
+ */
 async function startListener(
   {
     routes,
@@ -224,6 +232,15 @@ async function startListener(
   };
 }
 
+/**
+ * Evaluates a static or dynamic mock, validates the response schema and HTTP
+ * headers, and formats the result for `mockttp`.
+ *
+ * @param mock - Static response or handler configuration for the matched host.
+ * @param request - Completed `mockttp` request received by the callback.
+ * @param workDir - Scenario working directory passed to dynamic mock handlers.
+ * @param requestBody - Request body text passed to dynamic mock handlers.
+ */
 async function mockResponse(
   mock: HttpMockConfig,
   request: CompletedRequest,
@@ -271,6 +288,18 @@ async function mockResponse(
   };
 }
 
+/**
+ * Subscribes to `mockttp` request, abort, and response events to populate
+ * phase events and track pending work.
+ *
+ * @param server - Local `mockttp` server instance to attach listeners to.
+ * @param routes - Asserted HTTP routes used to match incoming requests.
+ * @param mockedHosts - Hostnames handled by mocks instead of passing through.
+ * @param recordEvent - Records a new event; returns `false` once the phase is sealed.
+ * @param onAbort - Called when a client aborts an in-flight request.
+ * @param byRequestId - Map linking `mockttp` request IDs to their `HttpEvent` records.
+ * @param pendingBodyReads - Active body reads for non-mocked requests awaited during `seal`.
+ */
 async function subscribeToEvents(
   server: Mockttp,
   routes: readonly HttpRoute[],
@@ -323,6 +352,14 @@ async function subscribeToEvents(
   });
 }
 
+/**
+ * Converts an initiated `mockttp` request into a normalized `HttpEvent`
+ * matched against scenario routes.
+ *
+ * @param routes - Asserted HTTP routes used to resolve `endpointId`.
+ * @param mockedHosts - Hostnames handled by mocks, used to set `event.mocked`.
+ * @param request - Initiated `mockttp` request with method, URL, destination, and timing.
+ */
 function eventFromRequest(
   routes: readonly HttpRoute[],
   mockedHosts: ReadonlySet<string>,
@@ -339,6 +376,13 @@ function eventFromRequest(
   });
 }
 
+/**
+ * Builds proxy and CA certificate environment variables for child processes
+ * routed through this listener.
+ *
+ * @param proxyUrl - Local proxy URL (`http://127.0.0.1:<port>`) for proxy env vars.
+ * @param ca - Local CA paths injected into Node, OpenSSL, Python, and curl trust vars.
+ */
 function buildProxyEnv(
   proxyUrl: string,
   ca: DynoboxCA,
@@ -360,6 +404,12 @@ function buildProxyEnv(
   };
 }
 
+/**
+ * Merges existing `NO_PROXY` entries with loopback hosts
+ * (`localhost`, `127.0.0.1`, `::1`).
+ *
+ * @param existing - Current `NO_PROXY` or `no_proxy` comma-separated value, if set.
+ */
 function mergeNoProxy(existing: string | undefined): string {
   const entries = new Set(
     (existing ?? '')
@@ -373,6 +423,11 @@ function mergeNoProxy(existing: string | undefined): string {
   return [...entries].join(',');
 }
 
+/**
+ * Returns the deduplicated hostnames from the scenario's HTTP routes.
+ *
+ * @param routes - Asserted HTTP routes to extract hostnames from.
+ */
 function uniqueHosts(routes: readonly HttpRoute[]): string[] {
   return [...new Set(routes.map((route) => new URL(route.url).hostname))];
 }
