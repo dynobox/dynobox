@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g. `dynobox@0.0.3`).
 
 ## [Unreleased]
+
+---
+
+## dynobox@0.24.2 — 2026-12-17
+
 ### `dynobox` (CLI)
 
 - Fix `http.called` and `http.notCalled` inside `anyOf`, including scenarios
