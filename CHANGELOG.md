@@ -10,6 +10,31 @@ Dynobox uses per-package versioning. Tags follow `<package-name>@<version>` (e.g
 
 ---
 
+## dynobox@0.25.0 — 2026-12-18
+
+### `dynobox` (CLI)
+
+- Add the `transcript.notContains(text)` assertion (supported at top level,
+  inside `anyOf`, and in YAML dynos) to verify that the full harness transcript
+  does not contain a secret or other forbidden text.
+- Treat `transcript.notContains` text as a secret across CLI output, coverage
+  HTML, failure messages, evidence, and `--save-run` uploads: show only its
+  character length (for example, `transcript.notContains(<36 characters>)`),
+  omit `text` from uploaded assertion definitions, and never display a
+  transcript excerpt on failure.
+- Fail `transcript.notContains` when the transcript is missing or blank so
+  missing data cannot pass, and reject empty text during validation.
+
+## @dynobox/sdk@0.14.0 — 2026-12-18
+
+### `@dynobox/sdk`
+
+- Add `transcript.notContains(text)` and `TranscriptNotContainsAssertion`
+  (also supported in `anyOf` branches and YAML authoring objects), with
+  non-empty text validation in config and IR schemas.
+
+---
+
 ## dynobox@0.24.2 — 2026-12-17
 
 ### `dynobox` (CLI)
