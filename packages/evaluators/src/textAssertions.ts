@@ -32,7 +32,8 @@ export function evaluateTextContains(input: {
   };
 }
 
-function formatRedactedLength(text: string): string {
+/** Redacted length placeholder for secret text assertions, e.g. `<36 characters>`. */
+export function formatRedactedTextLength(text: string): string {
   return `<${text.length} ${text.length === 1 ? 'character' : 'characters'}>`;
 }
 
@@ -43,9 +44,9 @@ export function evaluateTextNotContains(input: {
   actual: string | undefined;
   forbidden: string;
 }): AssertionResult {
-  const secret = formatRedactedLength(input.forbidden);
+  const secret = formatRedactedTextLength(input.forbidden);
 
-  if (input.actual === undefined || input.actual.length === 0) {
+  if (input.actual === undefined || input.actual.trim().length === 0) {
     return {
       assertionId: input.assertionId,
       type: input.type,

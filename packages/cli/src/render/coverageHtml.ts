@@ -5,11 +5,11 @@
 
 import {dirname, relative, resolve} from 'node:path';
 
+import {formatRedactedTextLength} from '@dynobox/evaluators';
 import type {CoverageBundle, CoverageRef} from '@dynobox/run-schema';
 import type {IrAssertion} from '@dynobox/sdk/ir';
 
 import type {DynoCompileSuccess} from '../program/compileDynos.js';
-import {formatRedactedTextLength} from './describe.js';
 
 export type CoverageTreeAssertion = {
   id: string;

@@ -6,6 +6,7 @@
 import {
   describeCommandMatcher as describeCommandMatcherText,
   describeShellCommandMatcher,
+  formatRedactedTextLength,
 } from '@dynobox/evaluators';
 import type {ToolEvent} from '@dynobox/runner-local';
 import {isShellToolEvent, type ShellCommandMatcher} from '@dynobox/sdk';
@@ -15,11 +16,6 @@ import {truncate} from '../terminal/index.js';
 import {assertionBranchWithId} from '../util/assertionBranch.js';
 
 const SHELL_PREVIEW_MAX = 42;
-
-/** Redacted length placeholder for secret text assertions, e.g. `<36 characters>`. */
-export function formatRedactedTextLength(text: string): string {
-  return `<${text.length} ${text.length === 1 ? 'character' : 'characters'}>`;
-}
 
 type WebFetchFields = {
   url?: string | undefined;

@@ -67,6 +67,7 @@ export {
   type ShellCommandMatcherEntry,
   shellCommandMatcherEntry,
 } from './presentation.js';
+export {formatRedactedTextLength} from './textAssertions.js';
 export {toolEventMatchesUrl} from './toolAssertions.js';
 export type {
   ArtifactBaseline,

@@ -130,16 +130,16 @@ When a check fails, the output shows what was expected and what was observed.
 
 ## Assertions
 
-| Evidence     | Example checks                                               | What it answers                                             |
-| ------------ | ------------------------------------------------------------ | ----------------------------------------------------------- |
-| Tools        | `tool.called`, `tool.notCalled`                              | Did the agent use or avoid a tool?                          |
-| Commands     | `command.called`, `command.notCalled`                        | Did it execute the expected shell command?                  |
-| Files        | `artifact.exists`, `artifact.contains`, `artifact.unchanged` | Did it create, change, or preserve the right files?         |
-| Skills       | `skill.referenced`                                           | Did it reference the required skill instructions?           |
-| Network*     | `http.called`, `http.notCalled`                              | Did a proxy-aware child process call the expected endpoint? |
+| Evidence     | Example checks                                                           | What it answers                                             |
+| ------------ | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Tools        | `tool.called`, `tool.notCalled`                                          | Did the agent use or avoid a tool?                          |
+| Commands     | `command.called`, `command.notCalled`                                    | Did it execute the expected shell command?                  |
+| Files        | `artifact.exists`, `artifact.contains`, `artifact.unchanged`             | Did it create, change, or preserve the right files?         |
+| Skills       | `skill.referenced`                                                       | Did it reference the required skill instructions?           |
+| Network*     | `http.called`, `http.notCalled`                                          | Did a proxy-aware child process call the expected endpoint? |
 | Response     | `transcript.contains`, `transcript.notContains`, `finalMessage.contains` | Did the interaction contain or omit specific information?   |
-| Logic        | `sequence.inOrder`, `anyOf`                                  | Did the observed behavior follow an accepted path or order? |
-| Verification | `verify.command`                                             | Does the completed work pass a custom executable check?     |
+| Logic        | `sequence.inOrder`, `anyOf`                                              | Did the observed behavior follow an accepted path or order? |
+| Verification | `verify.command`                                                         | Does the completed work pass a custom executable check?     |
 
 \* HTTP capture observes child-process traffic that honors Dynobox's proxy and
 CA settings. Harness-native web tools and clients with independent networking

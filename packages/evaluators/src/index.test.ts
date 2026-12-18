@@ -2234,6 +2234,53 @@ describe('evaluateAssertions', () => {
     });
     expect(empty.evidence).toBeUndefined();
 
+    const whitespaceOnly = evaluateOne(
+      {id: 'assertion.test.4b', type: 'transcript.notContains', text: secret},
+      [],
+      {transcript: '   \n\t  '},
+    );
+    expect(whitespaceOnly).toMatchObject({
+      passed: false,
+      message:
+        'Expected transcript not to contain <36 characters>, but transcript text is unavailable.',
+    });
+    expect(whitespaceOnly.evidence).toBeUndefined();
+
+    const differentCase = evaluateOne(
+      {id: 'assertion.test.4c', type: 'transcript.notContains', text: 'Secret'},
+      [],
+      {transcript: 'secret'},
+    );
+    expect(differentCase.passed).toBe(true);
+
+    const emptyForbidden = evaluateOne(
+      {id: 'assertion.test.4d', type: 'transcript.notContains', text: ''},
+      [],
+      {transcript: 'hello'},
+    );
+    expect(emptyForbidden.passed).toBe(false);
+
+    const preEvaluatedAssertion: IrAssertion = {
+      id: 'assertion.test.5',
+      type: 'anyOf',
+      steps: [
+        {type: 'transcript.notContains', text: secret},
+        {type: 'verify.command', command: 'true', exitCode: 0},
+      ],
+    };
+    const cached = preEvaluateAnyOfObservationBranches(
+      [preEvaluatedAssertion],
+      {toolEvents: [], transcript: `leaked ${secret}`},
+    );
+    expect(cached.get(preEvaluatedAssertion.id)?.[0]).toMatchObject({
+      passed: false,
+      message:
+        'Observed transcript containing forbidden text (<36 characters>).',
+    });
+    expect(JSON.stringify(cached.get(preEvaluatedAssertion.id))).not.toContain(
+      secret,
+    );
+
     const anyOfPass = evaluateOne(
       {
         id: 'assertion.test.5',

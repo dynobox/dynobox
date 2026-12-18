@@ -289,4 +289,82 @@ describe('renderJsonRunOutput', () => {
       },
     });
   });
+
+  it('redacts transcript.notContains secrets in JSON reporter output', () => {
+    const secret = 'sk-live-0123456789abcdef0123456789ab';
+    const job = {
+      id: 'scenario.secret.claude-code.iteration.0',
+      scenario: {
+        id: 'scenario.secret',
+        name: 'secret guard',
+        prompt: 'Inspect .env safely.',
+        harnesses: [{id: 'claude-code'}],
+        setup: [],
+        fixtures: [],
+        cliMocks: {},
+        endpoints: [],
+        assertions: [
+          {
+            id: 'assertion.secret.0',
+            type: 'transcript.notContains',
+            text: secret,
+          },
+        ],
+      },
+      harness: 'claude-code',
+      iteration: 0,
+    } satisfies LocalRunnerJob;
+    const result = {
+      jobId: job.id,
+      scenarioId: job.scenario.id,
+      harness: 'claude-code',
+      iteration: 0,
+      status: 'assertion_failed',
+      passed: false,
+      setupResult: {success: true, logs: []},
+      httpEvents: [],
+      cliMockCalls: [],
+      artifacts: [],
+      harnessResult: {
+        exitCode: 0,
+        durationMs: 100,
+        toolEvents: [],
+        transcript: `LEAKED_EXCERPT ${secret}`,
+        finalMessage: '',
+      },
+      assertionResults: [
+        {
+          assertionId: 'assertion.secret.0',
+          type: 'transcript.notContains',
+          passed: false,
+          message:
+            'Observed transcript containing forbidden text (<36 characters>).',
+        },
+      ],
+      diagnostics: [],
+      warnings: [],
+      timing: {setupMs: 0, harnessMs: 100, assertionsMs: 1, totalMs: 101},
+    } as unknown as LocalRunnerResult;
+
+    const output = renderJsonRunOutput({jobs: [job], results: [result]});
+    const [jobRecord] = output
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    expect(jobRecord).toMatchObject({
+      type: 'job',
+      assertions: [
+        {
+          assertionId: 'assertion.secret.0',
+          type: 'transcript.notContains',
+          passed: false,
+          message:
+            'Observed transcript containing forbidden text (<36 characters>).',
+        },
+      ],
+    });
+    expect(output).not.toContain(secret);
+    expect(output).not.toContain('LEAKED_EXCERPT');
+  });
 });

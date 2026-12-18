@@ -8,6 +8,7 @@ import {
   type ArtifactUnchangedEvidence,
   extractObservedCommands,
   extractSkillFiles,
+  formatRedactedTextLength,
   httpEventMatchesEndpoint,
   inspectArtifact,
   stringsFromUnknown,
@@ -44,7 +45,6 @@ import {
 import {
   describeAssertion,
   describeExpectation,
-  formatRedactedTextLength,
   isObservedCommand,
   isShellToolEvent,
   type ObservedCommandEvidence,
@@ -314,7 +314,7 @@ function describeObservedFailure(
 
   if (assertion.type === 'transcript.notContains') {
     const transcript = result.harnessResult?.transcript;
-    return transcript === undefined || transcript.length === 0
+    return transcript === undefined || transcript.trim().length === 0
       ? 'transcript text is unavailable'
       : `transcript contained forbidden text (${formatRedactedTextLength(assertion.text)})`;
   }

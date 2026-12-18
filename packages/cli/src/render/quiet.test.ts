@@ -319,4 +319,46 @@ describe('renderQuietRun', () => {
     expect(output).toContain('WARN  package-script-check / test scenario');
     expect(output).toContain('permission denied for shell command: rm -rf /');
   });
+
+  it('redacts transcript.notContains secrets in quiet failure output', () => {
+    const secret = 'sk-live-0123456789abcdef0123456789ab';
+    const job: LocalRunnerJob = {
+      ...makeJob(),
+      scenario: {
+        ...makeJob().scenario,
+        assertions: [
+          {
+            id: 'assertion.secret.0',
+            type: 'transcript.notContains',
+            text: secret,
+          },
+        ],
+      },
+    };
+    const result: LocalRunnerResult = {
+      ...makeResult(job, {status: 'assertion_failed'}),
+      assertionResults: [
+        {
+          assertionId: 'assertion.secret.0',
+          type: 'transcript.notContains',
+          passed: false,
+          message:
+            'Observed transcript containing forbidden text (<36 characters>).',
+        },
+      ],
+      harnessResult: {
+        exitCode: 0,
+        durationMs: 100,
+        toolEvents: [],
+        transcript: `LEAKED_EXCERPT ${secret}`,
+        finalMessage: '',
+      },
+    };
+
+    const output = renderQuietRun([dynoOf([job])], [result], ctx);
+
+    expect(output).toContain('transcript.notContains(<36 characters>)');
+    expect(output).not.toContain(secret);
+    expect(output).not.toContain('LEAKED_EXCERPT');
+  });
 });

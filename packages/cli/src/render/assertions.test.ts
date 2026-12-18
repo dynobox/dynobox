@@ -181,6 +181,9 @@ describe('renderAssertionDetails', () => {
     expect(failedOutput).toContain(
       'expected  transcript not containing <36 characters> or transcript containing "MASKED_OK"',
     );
+    expect(failedOutput).toContain(
+      'observed  0/2 branches matched (#1 "Observed transcript containing forbidden text (<36 characters>)."; #2 "Expected transcript to contain \\"MASKED_OK\\".")',
+    );
     expect(failedOutput).not.toContain(secret);
     expect(failedOutput).not.toContain('SENSITIVE_SURROUNDING_CONTEXT');
     expect(failedOutput).not.toContain('TRAILING_CONTEXT');
@@ -201,6 +204,26 @@ describe('renderAssertionDetails', () => {
 
     expect(missingOutput).toContain('observed  transcript text is unavailable');
     expect(missingOutput).not.toContain(secret);
+
+    for (const blankTranscript of ['', '   \n\t']) {
+      const blankOutput = renderAssertionDetails(
+        {
+          assertionResults: evaluateAssertions({
+            assertions: [assertions[0]!],
+            toolEvents: [],
+            transcript: blankTranscript,
+          }),
+          harnessResult: {
+            toolEvents: [],
+            transcript: blankTranscript,
+          },
+        } as unknown as LocalRunnerResult,
+        assertionByIdForJobs([job]),
+        createRenderContext({usePlainSymbols: true}, {verbose: true}),
+      );
+      expect(blankOutput).toContain('observed  transcript text is unavailable');
+      expect(blankOutput).not.toContain(secret);
+    }
 
     const passedOutput = renderAssertionDetails(
       {

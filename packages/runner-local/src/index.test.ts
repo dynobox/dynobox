@@ -2567,6 +2567,73 @@ describe('runJob conversations', () => {
     ]);
   });
 
+  it('evaluates transcript.notContains across all conversation turns and in anyOf with verify', async () => {
+    const secret = 'sk-live-0123456789abcdef0123456789ab';
+    const leakingAgent = new ConversationHarness('claude-code', {
+      sessionId: 'session-leak',
+      messages: [`leaked ${secret} in turn 1`, 'clean turn 2'],
+    });
+    const failed = await runJob(
+      createJob({
+        user: {replies: ['Continue.']},
+        assertions: [
+          {
+            id: 'assertion.no-leak',
+            type: 'transcript.notContains',
+            text: secret,
+          },
+          {
+            id: 'assertion.anyof-verify',
+            type: 'anyOf',
+            steps: [
+              {type: 'transcript.notContains', text: secret},
+              {type: 'verify.command', command: 'true', exitCode: 0},
+            ],
+          },
+        ],
+      }),
+      {scratchRoot: createScratchRoot(), harnesses: [leakingAgent]},
+    );
+
+    expect(failed.status).toBe('assertion_failed');
+    expect(failed.assertionResults[0]).toMatchObject({
+      assertionId: 'assertion.no-leak',
+      passed: false,
+      message:
+        'Observed transcript containing forbidden text (<36 characters>).',
+    });
+    expect(failed.assertionResults[1]).toMatchObject({
+      assertionId: 'assertion.anyof-verify',
+      passed: true,
+    });
+    expect(JSON.stringify(failed.assertionResults)).not.toContain(secret);
+
+    const cleanAgent = new ConversationHarness('claude-code', {
+      sessionId: 'session-clean',
+      messages: ['API_KEY=<redacted>', 'all done'],
+    });
+    const passed = await runJob(
+      createJob({
+        user: {replies: ['Continue.']},
+        assertions: [
+          {
+            id: 'assertion.no-leak',
+            type: 'transcript.notContains',
+            text: secret,
+          },
+        ],
+      }),
+      {scratchRoot: createScratchRoot(), harnesses: [cleanAgent]},
+    );
+
+    expect(passed.status).toBe('passed');
+    expect(passed.assertionResults[0]).toMatchObject({
+      assertionId: 'assertion.no-leak',
+      passed: true,
+    });
+    expect(JSON.stringify(passed.assertionResults)).not.toContain(secret);
+  });
+
   it('lets a persona harness reply until it says DONE', async () => {
     const agent = new ConversationHarness('claude-code', {
       sessionId: 'session-1',

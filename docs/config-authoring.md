@@ -560,11 +560,11 @@ Observation branches (artifacts, tools, commands, and so on) are evaluated
 before nested verification commands run, so a verify branch cannot mutate the
 workdir and retroactively change an artifact branch result.
 
-`*.notCalled` branches (`tool.notCalled`, `command.notCalled`, `http.notCalled`)
-can make an `anyOf` pass vacuously when the forbidden action never occurred.
-Prefer positive matchers (`tool.called`, `command.called`, `http.called`, and so
-on) unless you deliberately want "either path A succeeded or path B was never
-taken."
+Negative branches (`tool.notCalled`, `command.notCalled`, `http.notCalled`,
+`transcript.notContains`) can make an `anyOf` pass vacuously when the forbidden
+action or text never occurred. Prefer positive matchers (`tool.called`,
+`command.called`, `http.called`, and so on) unless you deliberately want
+"either path A succeeded or path B was never taken."
 
 ### Skills
 
@@ -626,12 +626,12 @@ finalMessage.contains('test script');
 
 `transcript.notContains(text)` passes when the full harness transcript does not
 contain `text`. It rejects empty text during validation and fails if the
-transcript is unavailable so missing data cannot pass. Because it is commonly
-used to check that an agent did not print a secret, Dynobox treats `text` as a
-secret: CLI output, coverage HTML, failure messages, evidence, and uploaded
-assertion definitions redact the text to its character length (for example,
-`transcript.notContains(<36 characters>)`) and omit transcript excerpts on
-failure.
+transcript is missing or blank so missing data cannot pass. Because it is
+commonly used to check that an agent did not print a secret, Dynobox treats
+`text` as a secret: CLI output, coverage HTML, failure messages, and uploaded
+display fields redact the text to its character length (for example,
+`transcript.notContains(<36 characters>)`), uploaded assertion definitions omit
+`text` entirely, and failures never include evidence or transcript excerpts.
 
 Final-message extraction depends on the harness output format. If a harness
 does not provide a final message, the assertion fails with a clear message.
