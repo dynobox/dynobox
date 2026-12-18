@@ -137,7 +137,7 @@ When a check fails, the output shows what was expected and what was observed.
 | Files        | `artifact.exists`, `artifact.contains`, `artifact.unchanged` | Did it create, change, or preserve the right files?         |
 | Skills       | `skill.referenced`                                           | Did it reference the required skill instructions?           |
 | Network*     | `http.called`, `http.notCalled`                              | Did a proxy-aware child process call the expected endpoint? |
-| Response     | `transcript.contains`, `finalMessage.contains`               | Did the interaction contain required information?           |
+| Response     | `transcript.contains`, `transcript.notContains`, `finalMessage.contains` | Did the interaction contain or omit specific information?   |
 | Logic        | `sequence.inOrder`, `anyOf`                                  | Did the observed behavior follow an accepted path or order? |
 | Verification | `verify.command`                                             | Does the completed work pass a custom executable check?     |
 

@@ -341,6 +341,15 @@ export type TranscriptContainsAssertion = {
   readonly text: string;
 };
 
+/** Assertion that the full harness transcript does not contain text. */
+export type TranscriptNotContainsAssertion = {
+  readonly [ASSERTION_BRAND]: true;
+  readonly id?: string;
+  readonly label?: string;
+  readonly type: 'transcript.notContains';
+  readonly text: string;
+};
+
 /** Assertion that the extracted final assistant message contains text. */
 export type FinalMessageContainsAssertion = {
   readonly [ASSERTION_BRAND]: true;
@@ -379,6 +388,7 @@ export type AnyOfBranchAssertion<K extends string = string> =
   | ArtifactContainsAssertion
   | ArtifactUnchangedAssertion
   | TranscriptContainsAssertion
+  | TranscriptNotContainsAssertion
   | FinalMessageContainsAssertion
   | SkillReferencedAssertion
   | VerifyCommandAssertion;

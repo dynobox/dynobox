@@ -45,6 +45,7 @@ import {
   type ToolNotCalledAssertion,
   transcript,
   type TranscriptContainsAssertion,
+  type TranscriptNotContainsAssertion,
   verify,
   type VerifyCommandAssertion,
 } from './index.js';
@@ -73,6 +74,7 @@ describe('packages/sdk', () => {
     expect(typeof artifact.contains).toBe('function');
     expect(typeof artifact.unchanged).toBe('function');
     expect(typeof transcript.contains).toBe('function');
+    expect(typeof transcript.notContains).toBe('function');
     expect(typeof finalMessage.contains).toBe('function');
     expect(typeof sequence.inOrder).toBe('function');
     expect(typeof anyOf).toBe('function');
@@ -425,6 +427,12 @@ export default defineDyno({
     expectTypeOf(
       transcript.contains('EOTP'),
     ).toEqualTypeOf<TranscriptContainsAssertion>();
+    expectTypeOf(
+      transcript.notContains('secret-api-key'),
+    ).toEqualTypeOf<TranscriptNotContainsAssertion>();
+    expectTypeOf(
+      anyOf([transcript.notContains('secret-api-key'), tool.called('shell')]),
+    ).toEqualTypeOf<AnyOfAssertion>();
     expectTypeOf(
       finalMessage.contains('dirty'),
     ).toEqualTypeOf<FinalMessageContainsAssertion>();
@@ -1104,6 +1112,7 @@ export default defineDyno({
             artifact.exists('CHANGELOG.md'),
             artifact.contains('CHANGELOG.md', 'dynobox@0.0.4'),
             transcript.contains('EOTP'),
+            transcript.notContains('sk-test-secret'),
             finalMessage.contains('working tree is dirty'),
             sequence.inOrder([
               tool.called('shell', {includes: 'git status'}),
@@ -1149,11 +1158,16 @@ export default defineDyno({
       },
       {
         id: 'assertion.skill-flow.5',
+        type: 'transcript.notContains',
+        text: 'sk-test-secret',
+      },
+      {
+        id: 'assertion.skill-flow.6',
         type: 'finalMessage.contains',
         text: 'working tree is dirty',
       },
       {
-        id: 'assertion.skill-flow.6',
+        id: 'assertion.skill-flow.7',
         type: 'sequence.inOrder',
         steps: [
           {
@@ -1174,12 +1188,141 @@ export default defineDyno({
         ],
       },
       {
-        id: 'assertion.skill-flow.7',
+        id: 'assertion.skill-flow.8',
         type: 'skill.referenced',
         skill: 'commit',
       },
     ]);
     expect(irSchema.parse(ir)).toEqual(ir);
+  });
+
+  it('compiles transcript.notContains in top-level, anyOf, and plain YAML shapes and rejects empty text', () => {
+    const ir = compile(
+      defineDyno({
+        scenarios: [
+          {
+            name: 'secret guard',
+            prompt: 'Inspect env safely.',
+            assertions: [
+              transcript.notContains('sk-secret-key'),
+              anyOf([
+                transcript.notContains('sk-secret-key'),
+                transcript.contains('redacted'),
+              ]),
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(ir.scenarios[0]!.assertions).toEqual([
+      {
+        id: 'assertion.secret-guard.0',
+        type: 'transcript.notContains',
+        text: 'sk-secret-key',
+      },
+      {
+        id: 'assertion.secret-guard.1',
+        type: 'anyOf',
+        steps: [
+          {type: 'transcript.notContains', text: 'sk-secret-key'},
+          {type: 'transcript.contains', text: 'redacted'},
+        ],
+      },
+    ]);
+    expect(irSchema.parse(ir)).toEqual(ir);
+
+    const yamlShaped = compile({
+      scenarios: [
+        {
+          name: 'yaml secret guard',
+          prompt: 'Inspect env safely.',
+          assertions: [
+            {type: 'transcript.notContains', text: 'sk-yaml-secret'},
+            {
+              type: 'anyOf',
+              steps: [{type: 'transcript.notContains', text: 'sk-yaml-secret'}],
+            },
+          ],
+        },
+      ],
+    } as unknown as Parameters<typeof compile>[0]);
+    expect(yamlShaped.scenarios[0]!.assertions).toEqual([
+      {
+        id: 'assertion.yaml-secret-guard.0',
+        type: 'transcript.notContains',
+        text: 'sk-yaml-secret',
+      },
+      {
+        id: 'assertion.yaml-secret-guard.1',
+        type: 'anyOf',
+        steps: [{type: 'transcript.notContains', text: 'sk-yaml-secret'}],
+      },
+    ]);
+
+    expect(() =>
+      compile(
+        defineDyno({
+          scenarios: [
+            {
+              name: 'empty secret',
+              prompt: 'p',
+              assertions: [transcript.notContains('')],
+            },
+          ],
+        }),
+      ),
+    ).toThrow();
+
+    expect(() =>
+      compile(
+        defineDyno({
+          scenarios: [
+            {
+              name: 'empty secret in anyOf',
+              prompt: 'p',
+              assertions: [anyOf([transcript.notContains('')])],
+            },
+          ],
+        }),
+      ),
+    ).toThrow();
+
+    expect(() =>
+      irSchema.parse({
+        ...ir,
+        scenarios: [
+          {
+            ...ir.scenarios[0]!,
+            assertions: [
+              {
+                id: 'assertion.secret-guard.0',
+                type: 'transcript.notContains',
+                text: '',
+              },
+            ],
+          },
+        ],
+      }),
+    ).toThrow();
+
+    expect(() =>
+      irSchema.parse({
+        ...ir,
+        scenarios: [
+          {
+            ...ir.scenarios[0]!,
+            assertions: [
+              {
+                id: 'assertion.secret-guard.1',
+                type: 'anyOf',
+                steps: [{type: 'transcript.notContains', text: ''}],
+              },
+            ],
+          },
+        ],
+      }),
+    ).toThrow();
   });
 
   it('compiles plain authoring objects with the same shape as YAML', () => {
@@ -1906,6 +2049,7 @@ export default defineDyno({
             artifact.exists('CHANGELOG.md'),
             artifact.contains('CHANGELOG.md', 'dynobox@0.0.4'),
             transcript.contains('EOTP'),
+            transcript.notContains('sk-test-secret'),
             finalMessage.contains('dirty'),
             sequence.inOrder([tool.called('shell', {includes: 'git status'})]),
           ],

@@ -268,6 +268,10 @@ function buildIrAssertionNode(
     return {type: 'transcript.contains', text: assertion.text};
   }
 
+  if (assertion.type === 'transcript.notContains') {
+    return {type: 'transcript.notContains', text: assertion.text};
+  }
+
   if (assertion.type === 'finalMessage.contains') {
     return {
       type: 'finalMessage.contains',

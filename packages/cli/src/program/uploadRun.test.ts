@@ -5,9 +5,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {gunzipSync} from 'node:zlib';
 
+import {evaluateAssertions} from '@dynobox/evaluators';
 import {RUN_ARTIFACT_LIMITS, RunUploadV8} from '@dynobox/run-schema';
 import type {LocalRunnerJob, LocalRunnerResult} from '@dynobox/runner-local';
-import {defineDyno, mcp} from '@dynobox/sdk';
+import {anyOf, defineDyno, mcp, transcript} from '@dynobox/sdk';
 import {compile} from '@dynobox/sdk/compiler';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
@@ -1237,6 +1238,116 @@ describe('buildRunUploadPayload', () => {
       category: 'success',
     });
     expect(JSON.stringify(payload)).not.toMatch(/PRIVATE_(INPUT|RESPONSE)/);
+  });
+
+  it('redacts transcript.notContains secrets in uploaded definitions, labels, display, and anyOf children', () => {
+    const secret = 'sk-live-0123456789abcdef0123456789ab';
+    expect(secret).toHaveLength(36);
+    const leakedTranscript = `SURROUNDING_LEAK_CONTEXT ${secret} AFTER_LEAK`;
+
+    const ir = compile(
+      defineDyno({
+        harnesses: ['claude-code'],
+        scenarios: [
+          {
+            name: 'secret guard',
+            prompt: 'Inspect env safely',
+            assertions: [
+              transcript.notContains(secret),
+              anyOf([
+                transcript.notContains(secret),
+                transcript.contains('MASKED_OK'),
+              ]),
+            ],
+          },
+        ],
+      }),
+    );
+    const [job] = buildLocalRunnerJobs(ir);
+    const assertionResults = evaluateAssertions({
+      assertions: job!.scenario.assertions,
+      toolEvents: [],
+      transcript: leakedTranscript,
+    });
+    const result = {
+      jobId: job!.id,
+      scenarioId: job!.scenario.id,
+      harness: 'claude-code',
+      harnessVersion: '2.1.4',
+      iteration: 0,
+      status: 'assertion_failed',
+      passed: false,
+      workDir: '/tmp/work',
+      setupResult: {success: true, logs: []},
+      httpEvents: [],
+      harnessCliMockCallCount: 0,
+      cliMockCalls: [],
+      artifacts: [],
+      assertionResults,
+      harnessResult: {
+        exitCode: 0,
+        durationMs: 10,
+        toolEvents: [],
+        transcript: leakedTranscript,
+        finalMessage: '',
+      },
+      verificationFailed: false,
+      diagnostics: [],
+      warnings: [],
+      timing: {setupMs: 0, harnessMs: 10, assertionsMs: 1, totalMs: 11},
+    } satisfies LocalRunnerResult;
+
+    const payload = buildRunUploadPayload({
+      dynos: [
+        {
+          dynoPath: 'secret.dyno.mts',
+          name: null,
+          target: 'secret',
+          jobs: [job!],
+        },
+      ],
+      results: [result],
+      inputPath: '.',
+      git: null,
+    });
+    const uploadedJob = RunUploadV8.parse(payload).dynos[0]!.jobs[0]!;
+    const [direct, grouped] = uploadedJob.assertions;
+
+    expect(direct).toMatchObject({
+      type: 'transcript.notContains',
+      passed: false,
+      label: 'transcript.notContains(<36 characters>)',
+      definition: {type: 'transcript.notContains'},
+      display: {
+        title: 'transcript.notContains(<36 characters>)',
+        expectation: 'transcript not containing <36 characters>',
+        observed:
+          'Observed transcript containing forbidden text (<36 characters>).',
+      },
+      evidence: {observedCount: 0, observedKinds: []},
+    });
+    expect(direct!.definition).not.toHaveProperty('text');
+
+    expect(grouped!.definition).toEqual({
+      type: 'anyOf',
+      steps: [
+        {type: 'transcript.notContains'},
+        {type: 'transcript.contains', text: 'MASKED_OK'},
+      ],
+    });
+    expect(grouped!.display?.children[0]).toMatchObject({
+      type: 'transcript.notContains',
+      title: 'transcript.notContains(<36 characters>)',
+      expectation: 'transcript not containing <36 characters>',
+      observed:
+        'Observed transcript containing forbidden text (<36 characters>).',
+      passed: false,
+    });
+
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain(secret);
+    expect(serialized).not.toContain('SURROUNDING_LEAK_CONTEXT');
+    expect(serialized).not.toContain('AFTER_LEAK');
   });
 
   it('uploads conversation summaries without user or agent messages', () => {

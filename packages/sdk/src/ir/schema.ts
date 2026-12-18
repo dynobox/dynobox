@@ -268,6 +268,15 @@ const irTranscriptContainsAssertionSchema = irAssertionBaseSchema.merge(
   irTranscriptContainsAssertionNodeSchema,
 );
 
+const irTranscriptNotContainsAssertionNodeSchema = z.object({
+  type: z.literal('transcript.notContains'),
+  text: z.string().min(1),
+});
+
+const irTranscriptNotContainsAssertionSchema = irAssertionBaseSchema.merge(
+  irTranscriptNotContainsAssertionNodeSchema,
+);
+
 const irFinalMessageContainsAssertionNodeSchema = z.object({
   type: z.literal('finalMessage.contains'),
   text: z.string(),
@@ -341,6 +350,7 @@ const irAssertionNodeSchema = z
     irArtifactContainsAssertionNodeSchema,
     irArtifactUnchangedAssertionNodeSchema,
     irTranscriptContainsAssertionNodeSchema,
+    irTranscriptNotContainsAssertionNodeSchema,
     irFinalMessageContainsAssertionNodeSchema,
     irSkillReferencedAssertionNodeSchema,
   ])
@@ -383,6 +393,7 @@ export const irAssertionSchema = z
     irArtifactContainsAssertionSchema,
     irArtifactUnchangedAssertionSchema,
     irTranscriptContainsAssertionSchema,
+    irTranscriptNotContainsAssertionSchema,
     irFinalMessageContainsAssertionSchema,
     irSequenceInOrderAssertionSchema,
     irAnyOfAssertionSchema,

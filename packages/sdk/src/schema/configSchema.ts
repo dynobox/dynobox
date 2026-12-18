@@ -305,6 +305,14 @@ const transcriptContainsAssertionSchema = z
   .merge(assertionBaseSchema)
   .strict();
 
+const transcriptNotContainsAssertionSchema = z
+  .object({
+    type: z.literal('transcript.notContains'),
+    text: z.string().min(1),
+  })
+  .merge(assertionBaseSchema)
+  .strict();
+
 const finalMessageContainsAssertionSchema = z
   .object({
     type: z.literal('finalMessage.contains'),
@@ -343,6 +351,7 @@ const anyOfBranchAssertionSchema = z.discriminatedUnion('type', [
   artifactContainsAssertionSchema,
   artifactUnchangedAssertionSchema,
   transcriptContainsAssertionSchema,
+  transcriptNotContainsAssertionSchema,
   finalMessageContainsAssertionSchema,
   skillReferencedAssertionSchema,
   verifyCommandAssertionSchema,
@@ -380,6 +389,7 @@ export const assertionSchema = z
     artifactContainsAssertionSchema,
     artifactUnchangedAssertionSchema,
     transcriptContainsAssertionSchema,
+    transcriptNotContainsAssertionSchema,
     finalMessageContainsAssertionSchema,
     sequenceInOrderAssertionSchema,
     anyOfAssertionSchema,

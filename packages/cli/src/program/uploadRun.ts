@@ -619,6 +619,10 @@ function assertionDefinition(
   ) {
     return {...base, text: truncateDetail(assertion.text)};
   }
+  if (assertion.type === 'transcript.notContains') {
+    // Text is treated as a secret; omit it from uploaded assertion definitions.
+    return base;
+  }
   return base;
 }
 

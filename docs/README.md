@@ -86,7 +86,8 @@ You can assert:
 - Work-directory artifacts with `artifact.exists(...)`,
   `artifact.notExists(...)`, `artifact.contains(...)`, and
   `artifact.unchanged(...)`.
-- Harness transcript and final-message text.
+- Harness transcript (`transcript.contains(...)`, `transcript.notContains(...)`)
+  and final-message text (`finalMessage.contains(...)`).
 - HTTP requests made by local child-process tools that honor proxy environment
   variables.
 - Post-harness verification commands with `verify.command(...)`.

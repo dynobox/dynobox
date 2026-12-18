@@ -210,9 +210,9 @@ a model, so they can vary between runs; use scripted replies when the test
 needs the same conversation every time.
 
 Every harness supports `user`. Assertions see the whole conversation: tool,
-command, MCP, and HTTP assertions cover every turn, `transcript.contains`
-searches every turn's transcript, and `finalMessage.contains` checks the last
-turn. CLI and MCP mocks keep their state across turns, so ordered `responses`
+command, MCP, and HTTP assertions cover every turn, `transcript.contains` and
+`transcript.notContains` search every turn's transcript, and
+`finalMessage.contains` checks the last turn. CLI and MCP mocks keep their state across turns, so ordered `responses`
 continue where the previous turn stopped. The job timeout covers the whole
 conversation, including persona replies.
 
@@ -620,8 +620,18 @@ the harness output.
 
 ```ts
 transcript.contains('package.json');
+transcript.notContains(API_KEY);
 finalMessage.contains('test script');
 ```
+
+`transcript.notContains(text)` passes when the full harness transcript does not
+contain `text`. It rejects empty text during validation and fails if the
+transcript is unavailable so missing data cannot pass. Because it is commonly
+used to check that an agent did not print a secret, Dynobox treats `text` as a
+secret: CLI output, coverage HTML, failure messages, evidence, and uploaded
+assertion definitions redact the text to its character length (for example,
+`transcript.notContains(<36 characters>)`) and omit transcript excerpts on
+failure.
 
 Final-message extraction depends on the harness output format. If a harness
 does not provide a final message, the assertion fails with a clear message.
@@ -950,6 +960,7 @@ JSON output.
 | `artifact.contains('pkg.json', 'foo')`                 | `{type: artifact.contains, path: pkg.json, text: foo}`                |
 | `artifact.unchanged('package-lock.json')`              | `{type: artifact.unchanged, path: package-lock.json}`                 |
 | `transcript.contains('done')`                          | `{type: transcript.contains, text: done}`                             |
+| `transcript.notContains('sk-secret')`                  | `{type: transcript.notContains, text: sk-secret}`                     |
 | `finalMessage.contains('ok')`                          | `{type: finalMessage.contains, text: ok}`                             |
 | `skill.referenced('commit')`                           | `{type: skill.referenced, skill: commit}`                             |
 | `anyOf([tool.called('read_file', {...}), ...])`         | `{type: anyOf, steps: [{type: tool.called, ...}, ...]}`               |

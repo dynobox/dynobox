@@ -159,4 +159,62 @@ describe('renderCoverageHtml', () => {
     expect(html).toContain('"id":"file-0:');
     expect(html).toContain('"id":"file-1:');
   });
+
+  it('redacts transcript.notContains text in rendered coverage HTML', async () => {
+    const secret = 'sk-live-0123456789abcdef0123456789ab';
+    expect(secret).toHaveLength(36);
+    const root = mkdtempSync(join(tmpdir(), 'dynobox-cov-secret-'));
+    tempDirs.push(root);
+    mkdirSync(join(root, '.git'));
+    const dynoDir = join(root, 'dyno');
+    mkdirSync(dynoDir);
+    writeFileSync(join(root, 'SKILL.md'), '# Secret\nNever print API keys.\n');
+    const dynoPath = join(dynoDir, 'secret.dyno.mjs');
+    writeFileSync(
+      dynoPath,
+      `export default {
+  name: 'secret guard',
+  target: 'secret',
+  scenarios: [{
+    id: 'no-leak',
+    name: 'does not leak secret',
+    prompt: 'Check env.',
+    assertions: [
+      { type: 'transcript.notContains', text: ${JSON.stringify(secret)} },
+    ],
+  }],
+};`,
+    );
+    const manifestPath = join(dynoDir, 'dyno.coverage.json');
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        docs: [{id: 'skill', label: 'SKILL.md', path: '../SKILL.md'}],
+        mappings: [
+          {
+            file: 'secret.dyno.mjs',
+            scenarioId: 'no-leak',
+            assertionIndex: 0,
+            refs: [{doc: 'skill', start: 2, end: 2}],
+          },
+        ],
+      }),
+    );
+
+    const {compiled} = await compileDynos([dynoPath], {cwd: root});
+    const loaded = loadAndValidateCoverage(manifestPath, compiled, {
+      rootDir: root,
+    });
+    const html = renderCoverageHtml({
+      manifestPath,
+      bundle: loaded.bundle,
+      compiled,
+    });
+
+    expect(html).toContain(
+      'transcript.notContains(\\u003c36 characters\\u003e)',
+    );
+    expect(html).not.toContain(secret);
+  });
 });

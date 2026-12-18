@@ -16,7 +16,10 @@ import {evaluateHttpCalled, evaluateHttpNotCalled} from './httpAssertions.js';
 import {evaluateMcpAssertion} from './mcpAssertions.js';
 import {passed, unsupportedAssertionResult} from './results.js';
 import {evaluateSkillReferenced} from './skillAssertions.js';
-import {evaluateTextContains} from './textAssertions.js';
+import {
+  evaluateTextContains,
+  evaluateTextNotContains,
+} from './textAssertions.js';
 import {
   evaluateSequenceInOrder,
   evaluateToolCalledAssertion,
@@ -223,6 +226,16 @@ function evaluateAssertion(
       label: 'transcript',
       actual: input.transcript,
       expected: assertion.text,
+    });
+  }
+
+  if (assertion.type === 'transcript.notContains') {
+    return evaluateTextNotContains({
+      assertionId: assertion.id,
+      type: assertion.type,
+      label: 'transcript',
+      actual: input.transcript,
+      forbidden: assertion.text,
     });
   }
 

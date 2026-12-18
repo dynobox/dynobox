@@ -51,6 +51,7 @@ export type {
   ToolNotCalledAssertion,
   ToolPathMatcher,
   TranscriptContainsAssertion,
+  TranscriptNotContainsAssertion,
   VerifyCommandAssertion,
   VerifyCommandOptions,
   WebFetchMatcher,

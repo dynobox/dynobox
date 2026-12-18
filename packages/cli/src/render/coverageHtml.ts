@@ -9,6 +9,7 @@ import type {CoverageBundle, CoverageRef} from '@dynobox/run-schema';
 import type {IrAssertion} from '@dynobox/sdk/ir';
 
 import type {DynoCompileSuccess} from '../program/compileDynos.js';
+import {formatRedactedTextLength} from './describe.js';
 
 export type CoverageTreeAssertion = {
   id: string;
@@ -518,6 +519,8 @@ function formatAssertionSummary(assertion: IrAssertion): string {
     case 'finalMessage.contains':
     case 'transcript.contains':
       return `${assertion.type}("${assertion.text}")`;
+    case 'transcript.notContains':
+      return `transcript.notContains(${formatRedactedTextLength(assertion.text)})`;
     case 'tool.called':
     case 'tool.notCalled':
       return `${assertion.type}("${assertion.tool}")`;

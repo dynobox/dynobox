@@ -54,6 +54,37 @@ it('shows the text that contains assertions look for', () => {
   ).toBe('artifact.contains(.env, "PAST_API_KEY=")');
 });
 
+it('redacts transcript.notContains text to its character length', () => {
+  const secret = 'sk-live-0123456789abcdef0123456789ab';
+  expect(secret).toHaveLength(36);
+  const assertion: IrAssertion = {
+    id: 't1',
+    type: 'transcript.notContains',
+    text: secret,
+  };
+
+  expect(describeAssertion(assertion)).toBe(
+    'transcript.notContains(<36 characters>)',
+  );
+  expect(describeExpectation(assertion)).toBe(
+    'transcript not containing <36 characters>',
+  );
+  expect(
+    describeAssertion({id: 't2', type: 'transcript.notContains', text: 'x'}),
+  ).toBe('transcript.notContains(<1 character>)');
+
+  const {id: _id, ...branch} = assertion;
+  const anyOfExpectation = describeExpectation({
+    id: 't3',
+    type: 'anyOf',
+    steps: [branch, {type: 'transcript.contains', text: 'redacted'}],
+  });
+  expect(anyOfExpectation).toBe(
+    'transcript not containing <36 characters> or transcript containing "redacted"',
+  );
+  expect(anyOfExpectation).not.toContain(secret);
+});
+
 it('describes HTTP body matchers', () => {
   expect(
     describeAssertion({

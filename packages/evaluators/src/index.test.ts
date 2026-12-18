@@ -2167,6 +2167,106 @@ describe('evaluateAssertions', () => {
     });
   });
 
+  it('evaluates transcript.notContains pass, fail, missing transcript, and anyOf without leaking secrets', () => {
+    const secret = 'sk-live-0123456789abcdef0123456789ab';
+    expect(secret).toHaveLength(36);
+
+    const pass = evaluateOne(
+      {id: 'assertion.test.0', type: 'transcript.notContains', text: secret},
+      [],
+      {transcript: 'API_KEY=<redacted>'},
+    );
+    expect(pass).toMatchObject({
+      passed: true,
+      message:
+        'Observed transcript not containing forbidden text (<36 characters>).',
+    });
+    expect(pass.evidence).toBeUndefined();
+    expect(JSON.stringify(pass)).not.toContain(secret);
+
+    const fail = evaluateOne(
+      {id: 'assertion.test.1', type: 'transcript.notContains', text: secret},
+      [],
+      {transcript: `leaked prefix ${secret} leaked suffix`},
+    );
+    expect(fail).toMatchObject({
+      passed: false,
+      message:
+        'Observed transcript containing forbidden text (<36 characters>).',
+    });
+    expect(fail.evidence).toBeUndefined();
+    expect(JSON.stringify(fail)).not.toContain(secret);
+    expect(JSON.stringify(fail)).not.toContain('leaked prefix');
+    expect(JSON.stringify(fail)).not.toContain('leaked suffix');
+
+    const singular = evaluateOne(
+      {id: 'assertion.test.2', type: 'transcript.notContains', text: 'x'},
+      [],
+      {transcript: 'x'},
+    );
+    expect(singular).toMatchObject({
+      passed: false,
+      message: 'Observed transcript containing forbidden text (<1 character>).',
+    });
+
+    const missing = evaluateOne(
+      {id: 'assertion.test.3', type: 'transcript.notContains', text: secret},
+      [],
+      {},
+    );
+    expect(missing).toMatchObject({
+      passed: false,
+      message:
+        'Expected transcript not to contain <36 characters>, but transcript text is unavailable.',
+    });
+    expect(missing.evidence).toBeUndefined();
+    expect(JSON.stringify(missing)).not.toContain(secret);
+
+    const empty = evaluateOne(
+      {id: 'assertion.test.4', type: 'transcript.notContains', text: secret},
+      [],
+      {transcript: ''},
+    );
+    expect(empty).toMatchObject({
+      passed: false,
+      message:
+        'Expected transcript not to contain <36 characters>, but transcript text is unavailable.',
+    });
+    expect(empty.evidence).toBeUndefined();
+
+    const anyOfPass = evaluateOne(
+      {
+        id: 'assertion.test.5',
+        type: 'anyOf',
+        steps: [
+          {type: 'transcript.contains', text: 'never-present'},
+          {type: 'transcript.notContains', text: secret},
+        ],
+      },
+      [],
+      {transcript: 'safe masked output'},
+    );
+    expect(anyOfPass.passed).toBe(true);
+    expect(JSON.stringify(anyOfPass)).not.toContain(secret);
+
+    const anyOfFail = evaluateOne(
+      {
+        id: 'assertion.test.6',
+        type: 'anyOf',
+        steps: [
+          {type: 'transcript.notContains', text: secret},
+          {type: 'transcript.contains', text: 'never-present'},
+        ],
+      },
+      [],
+      {transcript: `leaked ${secret}`},
+    );
+    expect(anyOfFail.passed).toBe(false);
+    expect(anyOfFail.message).toContain('<36 characters>');
+    expect(JSON.stringify(anyOfFail)).not.toContain(secret);
+    expect(JSON.stringify(anyOfFail)).not.toContain('leaked');
+  });
+
   it('evaluates finalMessage.contains pass and fail cases', () => {
     const pass = evaluateOne(
       {id: 'assertion.test.0', type: 'finalMessage.contains', text: 'dirty'},

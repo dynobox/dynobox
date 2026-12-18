@@ -44,6 +44,7 @@ import {
 import {
   describeAssertion,
   describeExpectation,
+  formatRedactedTextLength,
   isObservedCommand,
   isShellToolEvent,
   type ObservedCommandEvidence,
@@ -309,6 +310,13 @@ function describeObservedFailure(
     return transcript === undefined
       ? fallback
       : `transcript: ${formatTextExcerpt(transcript)}`;
+  }
+
+  if (assertion.type === 'transcript.notContains') {
+    const transcript = result.harnessResult?.transcript;
+    return transcript === undefined || transcript.length === 0
+      ? 'transcript text is unavailable'
+      : `transcript contained forbidden text (${formatRedactedTextLength(assertion.text)})`;
   }
 
   return fallback;

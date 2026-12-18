@@ -16,6 +16,11 @@ import {assertionBranchWithId} from '../util/assertionBranch.js';
 
 const SHELL_PREVIEW_MAX = 42;
 
+/** Redacted length placeholder for secret text assertions, e.g. `<36 characters>`. */
+export function formatRedactedTextLength(text: string): string {
+  return `<${text.length} ${text.length === 1 ? 'character' : 'characters'}>`;
+}
+
 type WebFetchFields = {
   url?: string | undefined;
   status?: string | undefined;
@@ -132,6 +137,10 @@ export function describeAssertion(assertion: IrAssertion): string {
     return `transcript.contains(${JSON.stringify(assertion.text)})`;
   }
 
+  if (assertion.type === 'transcript.notContains') {
+    return `transcript.notContains(${formatRedactedTextLength(assertion.text)})`;
+  }
+
   if (assertion.type === 'finalMessage.contains') {
     return `finalMessage.contains(${JSON.stringify(assertion.text)})`;
   }
@@ -221,6 +230,10 @@ export function describeExpectation(assertion: IrAssertion): string {
 
   if (assertion.type === 'transcript.contains') {
     return `transcript containing "${assertion.text}"`;
+  }
+
+  if (assertion.type === 'transcript.notContains') {
+    return `transcript not containing ${formatRedactedTextLength(assertion.text)}`;
   }
 
   if (assertion.type === 'finalMessage.contains') {

@@ -23,6 +23,7 @@ import type {
   ToolNotCalledAssertion,
   ToolPathMatcher,
   TranscriptContainsAssertion,
+  TranscriptNotContainsAssertion,
   VerifyCommandAssertion,
   VerifyCommandOptions,
   WebFetchMatcher,
@@ -214,6 +215,17 @@ export function createTranscriptContainsAssertion(
   return {
     [ASSERTION_BRAND]: true as const,
     type: 'transcript.contains' as const,
+    text,
+  };
+}
+
+/** Create an assertion that the full harness transcript does not contain text. */
+export function createTranscriptNotContainsAssertion(
+  text: string,
+): TranscriptNotContainsAssertion {
+  return {
+    [ASSERTION_BRAND]: true as const,
+    type: 'transcript.notContains' as const,
     text,
   };
 }

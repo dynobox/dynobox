@@ -82,7 +82,7 @@ Authoring helpers for user config files:
 - `skill.referenced()`
 - `artifact.exists()`, `artifact.notExists()`, `artifact.contains()`,
   `artifact.unchanged()`
-- `transcript.contains()`
+- `transcript.contains()`, `transcript.notContains()`
 - `finalMessage.contains()`
 - `sequence.inOrder()`
 - `verify.succeeds()`, `verify.command()`

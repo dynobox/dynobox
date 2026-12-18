@@ -116,6 +116,114 @@ describe('renderAssertionDetails', () => {
     expect(output).not.toContain('observed  Expected final message to contain');
   });
 
+  it('redacts transcript.notContains secret and omits transcript excerpts in CLI output', () => {
+    const secret = 'sk-live-0123456789abcdef0123456789ab';
+    expect(secret).toHaveLength(36);
+    const transcriptBody = `SENSITIVE_SURROUNDING_CONTEXT ${secret} TRAILING_CONTEXT`;
+
+    const assertions = [
+      {
+        id: 'assertion.secret.not-contains',
+        type: 'transcript.notContains' as const,
+        text: secret,
+      },
+      {
+        id: 'assertion.secret.anyof',
+        type: 'anyOf' as const,
+        steps: [
+          {type: 'transcript.notContains' as const, text: secret},
+          {type: 'transcript.contains' as const, text: 'MASKED_OK'},
+        ],
+      },
+    ];
+    const job = {
+      id: 'job.1',
+      scenario: {
+        id: 'scenario.secret',
+        name: 'secret guard',
+        prompt: 'p',
+        harnesses: [{id: 'claude-code'}],
+        setup: [],
+        fixtures: [],
+        cliMocks: {},
+        endpoints: [],
+        assertions,
+      },
+      harness: 'claude-code',
+      iteration: 0,
+    } satisfies LocalRunnerJob;
+
+    const failedOutput = renderAssertionDetails(
+      {
+        assertionResults: evaluateAssertions({
+          assertions,
+          toolEvents: [],
+          transcript: transcriptBody,
+        }),
+        harnessResult: {
+          toolEvents: [],
+          transcript: transcriptBody,
+        },
+      } as unknown as LocalRunnerResult,
+      assertionByIdForJobs([job]),
+      createRenderContext({usePlainSymbols: true}, {verbose: true}),
+    );
+
+    expect(failedOutput).toContain(
+      '[FAIL] transcript.notContains(<36 characters>)',
+    );
+    expect(failedOutput).toContain(
+      'expected  transcript not containing <36 characters>',
+    );
+    expect(failedOutput).toContain(
+      'observed  transcript contained forbidden text (<36 characters>)',
+    );
+    expect(failedOutput).toContain(
+      'expected  transcript not containing <36 characters> or transcript containing "MASKED_OK"',
+    );
+    expect(failedOutput).not.toContain(secret);
+    expect(failedOutput).not.toContain('SENSITIVE_SURROUNDING_CONTEXT');
+    expect(failedOutput).not.toContain('TRAILING_CONTEXT');
+
+    const missingOutput = renderAssertionDetails(
+      {
+        assertionResults: evaluateAssertions({
+          assertions: [assertions[0]!],
+          toolEvents: [],
+        }),
+        harnessResult: {
+          toolEvents: [],
+        },
+      } as unknown as LocalRunnerResult,
+      assertionByIdForJobs([job]),
+      createRenderContext({usePlainSymbols: true}, {verbose: true}),
+    );
+
+    expect(missingOutput).toContain('observed  transcript text is unavailable');
+    expect(missingOutput).not.toContain(secret);
+
+    const passedOutput = renderAssertionDetails(
+      {
+        assertionResults: evaluateAssertions({
+          assertions: [assertions[0]!],
+          toolEvents: [],
+          transcript: 'API_KEY=<redacted>',
+        }),
+        harnessResult: {
+          toolEvents: [],
+          transcript: 'API_KEY=<redacted>',
+        },
+      } as unknown as LocalRunnerResult,
+      assertionByIdForJobs([job]),
+      createRenderContext({usePlainSymbols: true}, {verbose: true}),
+    );
+
+    expect(passedOutput).toContain(
+      '[ ok ] transcript.notContains(<36 characters>)',
+    );
+    expect(passedOutput).not.toContain(secret);
+  });
+
   it('shows observed evidence for failed non-text assertions', () => {
     const workDir = mkdtempSync(join(tmpdir(), 'dynobox-render-'));
     writeFileSync(join(workDir, 'output.txt'), 'actual artifact contents');
